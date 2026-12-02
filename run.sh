@@ -8,7 +8,7 @@ if ! "$python_bin" -c 'import gi, cups, pypdf; gi.require_version("Gtk", "4.0");
     echo "PyCUPS requires the GNOME, CUPS, and PDF Python bindings."
     echo
     echo "On Ubuntu/Debian, install:"
-    echo "  sudo apt install python3 python3-gi python3-gi-cairo python3-cups python3-pypdf gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 gir1.2-soup-3.0 poppler-utils cups-client cups-daemon pkexec"
+    echo "  sudo apt install python3 python3-gi python3-gi-cairo python3-cups python3-pypdf gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 gir1.2-soup-3.0 poppler-utils ghostscript cups-client cups-daemon pkexec"
     exit 2
 fi
 

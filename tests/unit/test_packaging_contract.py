@@ -122,12 +122,13 @@ class PackagingContractTests(unittest.TestCase):
         self.assertIn("read_retention_settings", settings)
         self.assertIn("apply_retention_settings", settings)
 
-    def test_settings_are_global_and_split_into_three_pages(self) -> None:
+    def test_settings_are_global_and_split_into_four_pages(self) -> None:
         settings = (PROJECT_ROOT / "src/print_archive/ui/settings.py").read_text(
             encoding="utf-8"
         )
         self.assertIn('title=_("Retention")', settings)
         self.assertIn('title=_("Server")', settings)
+        self.assertIn('title=_("Preview")', settings)
         self.assertIn('title=_("Maintenance")', settings)
         self.assertIn("Global CUPS settings only", settings)
         self.assertNotIn("getPrinterAttributes", settings)
@@ -230,9 +231,52 @@ class PackagingContractTests(unittest.TestCase):
         )[0]
         self.assertLess(
             jobs_loaded.index("self.printer_filter.update_printers"),
-            jobs_loaded.index("self.job_list.append"),
+            jobs_loaded.index("self._filters_changed()"),
         )
-        self.assertIn("self.job_list.invalidate_filter()", jobs_loaded)
+        self.assertIn("Gtk.ListView.new", source)
+
+    def test_unchanged_history_does_not_rebuild_every_row(self) -> None:
+        source = (PROJECT_ROOT / "src/print_archive/ui/main_window.py").read_text(
+            encoding="utf-8"
+        )
+        jobs_loaded = source.split("    def _jobs_loaded", 1)[1].split(
+            "    def _jobs_failed", 1
+        )[0]
+        self.assertIn("self._jobs_initialized and jobs == self.jobs", jobs_loaded)
+        self.assertIn("Avoid destroying and rebuilding", jobs_loaded)
+
+    def test_history_waits_for_an_explicit_job_selection(self) -> None:
+        source = (PROJECT_ROOT / "src/print_archive/ui/main_window.py").read_text(
+            encoding="utf-8"
+        )
+        jobs_loaded = source.split("    def _jobs_loaded", 1)[1].split(
+            "    def _jobs_failed", 1
+        )[0]
+        filters_changed = source.split("    def _filters_changed", 1)[1].split(
+            "    def _select_job", 1
+        )[0]
+        self.assertNotIn("_select_first_visible_job", jobs_loaded)
+        self.assertNotIn("_select_first_visible_job", filters_changed)
+        self.assertIn("self.job_selection.set_autoselect(False)", source)
+
+    def test_postscript_conversion_is_on_demand_and_packaged(self) -> None:
+        main_window = (
+            PROJECT_ROOT / "src/print_archive/ui/main_window.py"
+        ).read_text(encoding="utf-8")
+        settings = (PROJECT_ROOT / "src/print_archive/ui/settings.py").read_text(
+            encoding="utf-8"
+        )
+        control = (
+            PROJECT_ROOT / "packaging/debian/binary-control.in"
+        ).read_text(encoding="utf-8")
+        meson = (PROJECT_ROOT / "meson.build").read_text(encoding="utf-8")
+
+        self.assertIn('prepared.preview_kind == "postscript"', main_window)
+        self.assertIn("_convert_current_postscript", main_window)
+        self.assertIn("auto_convert_postscript", settings)
+        self.assertIn("ghostscript", control)
+        self.assertIn("src/print_archive/core/postscript.py", meson)
+        self.assertIn("src/print_archive/core/preferences.py", meson)
 
     def test_target_paper_selector_cannot_compress_its_row_label(self) -> None:
         source = (PROJECT_ROOT / "src/print_archive/ui/reprint_dialog.py").read_text(
@@ -273,12 +317,12 @@ class PackagingContractTests(unittest.TestCase):
         meson = (PROJECT_ROOT / "meson.build").read_text(encoding="utf-8")
 
         for token in (
-            "object-rotate-left-symbolic",
-            "object-rotate-right-symbolic",
-            "zoom-out-symbolic",
-            "zoom-in-symbolic",
-            "zoom-fit-best-symbolic",
-            "zoom-original-symbolic",
+            "pycups-object-rotate-left-symbolic",
+            "pycups-object-rotate-right-symbolic",
+            "pycups-zoom-out-symbolic",
+            "pycups-zoom-in-symbolic",
+            "pycups-zoom-fit-best-symbolic",
+            "pycups-zoom-original-symbolic",
             "Gtk.EventControllerScroll.new",
             "Gtk.GestureDrag.new",
             "Gtk.DrawingArea(",
@@ -290,8 +334,8 @@ class PackagingContractTests(unittest.TestCase):
         ):
             self.assertIn(token, main_window)
         self.assertNotIn("content.append(self.page_controls)", main_window)
-        self.assertNotIn("object-rotate-left-symbolic", reprint)
-        self.assertNotIn("zoom-fit-best-symbolic", reprint)
+        self.assertNotIn("pycups-object-rotate-left-symbolic", reprint)
+        self.assertNotIn("pycups-zoom-fit-best-symbolic", reprint)
         self.assertIn("src/print_archive/core/preview_view.py", meson)
 
     def test_preview_drag_uses_the_fixed_viewport_coordinate_space(self) -> None:
@@ -319,8 +363,8 @@ class PackagingContractTests(unittest.TestCase):
         )
         self.assertIn('_("Export original")', source)
         self.assertIn('_("Reprint")', source)
-        self.assertIn('"document-save-symbolic"', source)
-        self.assertIn('"document-print-symbolic"', source)
+        self.assertIn('"pycups-document-save-symbolic"', source)
+        self.assertIn('"pycups-document-print-symbolic"', source)
         self.assertNotIn('_("Export original…")', source)
         self.assertNotIn('_("Reprint…")', source)
 
@@ -341,8 +385,8 @@ class PackagingContractTests(unittest.TestCase):
         self.assertIn("python3-gi-cairo", control)
         self.assertIn("python3-gi-cairo", launcher)
 
-        job_row = main_window.split("    def _job_row(", 1)[1].split(
-            "    def _filter_job_row(", 1
+        job_row = main_window.split("    def _setup_job_row(", 1)[1].split(
+            "    def _matches_job(", 1
         )[0]
         self.assertIn("use_markup=False", job_row)
         self.assertIn("row.set_title(job.title)", job_row)

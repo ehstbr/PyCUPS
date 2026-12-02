@@ -54,7 +54,10 @@ class PrinterFilterMenu:
         self.button.set_popover(popover)
 
     def update_printers(self, printers: list[str]) -> None:
-        self.selection = self.selection.with_available(printers)
+        selection = self.selection.with_available(printers)
+        if selection == self.selection:
+            return
+        self.selection = selection
         self._updating = True
         try:
             while child := self.printer_box.get_first_child():

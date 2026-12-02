@@ -161,7 +161,7 @@ class CupsServiceTests(unittest.TestCase):
         FakeCups.password_callback = None
         FakeCups.user = "desktop-user"
         self.connection = FakeConnection()
-        self.store = PrivateTempStore(prefix="print-archive-test-")
+        self.store = PrivateTempStore()
         self.service = CupsService(
             cups_module=FakeCups,
             connection=self.connection,
@@ -195,7 +195,7 @@ class CupsServiceTests(unittest.TestCase):
     def test_retrieves_job_after_cups_authentication_even_if_flag_is_false(self) -> None:
         self.service.close()
         self.connection = ProtectedConnection()
-        self.store = PrivateTempStore(prefix="print-archive-test-")
+        self.store = PrivateTempStore()
         self.service = CupsService(
             cups_module=FakeCups,
             connection=self.connection,
@@ -225,7 +225,7 @@ class CupsServiceTests(unittest.TestCase):
     def test_authentication_cancel_is_reported_distinctly(self) -> None:
         self.service.close()
         self.connection = ProtectedConnection()
-        self.store = PrivateTempStore(prefix="print-archive-test-")
+        self.store = PrivateTempStore()
         self.service = CupsService(
             cups_module=FakeCups,
             connection=self.connection,
@@ -239,7 +239,7 @@ class CupsServiceTests(unittest.TestCase):
     def test_exact_restart_uses_the_same_cups_authentication_flow(self) -> None:
         self.service.close()
         self.connection = ProtectedConnection()
-        self.store = PrivateTempStore(prefix="print-archive-test-")
+        self.store = PrivateTempStore()
         self.service = CupsService(
             cups_module=FakeCups,
             connection=self.connection,

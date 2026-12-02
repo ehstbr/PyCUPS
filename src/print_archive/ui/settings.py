@@ -9,6 +9,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, Gtk
 
 from .. import APP_NAME
+from ..core.preferences import AppPreferencesStore
 from ..models import CupsServerSettings, CupsSystemInfo, RetentionSettings
 from ..util.async_runner import AsyncRunner
 from ..util.i18n import _
@@ -28,14 +29,16 @@ def _spin_row(title: str, lower: int, upper: int, value: int) -> Adw.SpinRow:
 
 
 class SettingsWindow(Adw.ApplicationWindow):
-    """Global CUPS preferences; intentionally contains no printer editor."""
+    """Application and global CUPS preferences; contains no printer editor."""
 
     def __init__(
         self,
         application: Gtk.Application,
         service: object,
         runner: AsyncRunner,
+        preferences: AppPreferencesStore,
         on_history_changed: Callable[[], object],
+        on_preview_preferences_changed: Callable[[bool], object],
         wait_for_cups_restart: Callable[
             [Gtk.Window, Callable[[], object]],
             None,
@@ -48,10 +51,13 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.set_default_size(760, 720)
         self.service = service
         self.runner = runner
+        self.preferences = preferences
         self.on_history_changed = on_history_changed
+        self.on_preview_preferences_changed = on_preview_preferences_changed
         self.wait_for_cups_restart = wait_for_cups_restart
         self._retention_editor_enabled = False
         self._server_editor_enabled = False
+        self._updating_preview_preferences = False
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -62,19 +68,25 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._scroll_page(self._build_retention_page()),
             "retention",
             _("Retention"),
-            "document-save-symbolic",
+            "pycups-document-save-symbolic",
         )
         self.page_stack.add_titled_with_icon(
             self._scroll_page(self._build_server_page()),
             "server",
             _("Server"),
-            "network-server-symbolic",
+            "pycups-network-server-symbolic",
+        )
+        self.page_stack.add_titled_with_icon(
+            self._scroll_page(self._build_preview_page()),
+            "preview",
+            _("Preview"),
+            "pycups-document-print-preview-symbolic",
         )
         self.page_stack.add_titled_with_icon(
             self._scroll_page(self._build_maintenance_page()),
             "maintenance",
             _("Maintenance"),
-            "applications-system-symbolic",
+            "pycups-applications-system-symbolic",
         )
         switcher = Adw.ViewSwitcher()
         switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
@@ -122,7 +134,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         footer.append(status)
         button = labeled_button(
             _("Apply"),
-            "document-save-symbolic",
+            "pycups-document-save-symbolic",
             valign=Gtk.Align.CENTER,
             css_classes=["suggested-action"],
         )
@@ -154,7 +166,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         label.set_tooltip_text(detail)
 
     def _build_retention_page(self) -> Adw.PreferencesPage:
-        page = Adw.PreferencesPage(title=_("Retention"), icon_name="document-save-symbolic")
+        page = Adw.PreferencesPage(title=_("Retention"), icon_name="pycups-document-save-symbolic")
 
         behavior = Adw.PreferencesGroup()
         behavior.add(
@@ -164,7 +176,7 @@ class SettingsWindow(Adw.ApplicationWindow):
                     "Installing or opening {app_name} does not change CUPS. "
                     "Live values are loaded here and only Apply saves edits."
                 ).format(app_name=APP_NAME),
-                icon_name="dialog-information-symbolic",
+                icon_name="pycups-dialog-information-symbolic",
             )
         )
         page.add(behavior)
@@ -228,7 +240,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.defaults_row = Adw.ActionRow(
             title=_("Load CUPS standard defaults into the form"),
             subtitle=_("Files: 1 day · History: no time limit · MaxJobs: 500"),
-            icon_name="edit-undo-symbolic",
+            icon_name="pycups-edit-undo-symbolic",
             activatable=True,
         )
         self.defaults_row.connect("activated", self._set_defaults)
@@ -236,8 +248,66 @@ class SettingsWindow(Adw.ApplicationWindow):
         page.add(actions)
         return page
 
+    def _build_preview_page(self) -> Adw.PreferencesPage:
+        page = Adw.PreferencesPage(
+            title=_("Preview"),
+            icon_name="pycups-document-print-preview-symbolic",
+        )
+        postscript = Adw.PreferencesGroup(
+            title=_("PostScript"),
+            description=_(
+                "PostScript jobs are converted only after you select them. "
+                "Converted PDFs are temporary and are removed when the app closes."
+            ),
+        )
+        self.auto_convert_postscript = Adw.SwitchRow(
+            title=_("Convert PostScript automatically"),
+            subtitle=_(
+                "When a PS job is selected, convert it and show the preview without asking."
+            ),
+            active=self.preferences.load().auto_convert_postscript,
+        )
+        self.auto_convert_postscript.connect(
+            "notify::active", self._auto_convert_postscript_changed
+        )
+        postscript.add(self.auto_convert_postscript)
+        page.add(postscript)
+
+        requirements = Adw.PreferencesGroup(title=_("Converter"))
+        requirements.add(
+            Adw.ActionRow(
+                title=_("Ghostscript is required"),
+                subtitle=_(
+                    "The Debian package installs it automatically. Conversion runs in safe mode."
+                ),
+                icon_name="pycups-application-x-executable-symbolic",
+            )
+        )
+        page.add(requirements)
+        return page
+
+    def _auto_convert_postscript_changed(
+        self,
+        row: Adw.SwitchRow,
+        _parameter: object,
+    ) -> None:
+        if self._updating_preview_preferences:
+            return
+        enabled = row.get_active()
+        try:
+            self.preferences.set_auto_convert_postscript(enabled)
+        except OSError as error:
+            self._updating_preview_preferences = True
+            try:
+                row.set_active(not enabled)
+            finally:
+                self._updating_preview_preferences = False
+            show_message(self, _("Could not save preview preferences"), str(error))
+            return
+        self.on_preview_preferences_changed(enabled)
+
     def _build_server_page(self) -> Adw.PreferencesPage:
-        page = Adw.PreferencesPage(title=_("Server"), icon_name="network-server-symbolic")
+        page = Adw.PreferencesPage(title=_("Server"), icon_name="pycups-network-server-symbolic")
         scope = Adw.PreferencesGroup()
         scope.add(
             Adw.ActionRow(
@@ -246,7 +316,7 @@ class SettingsWindow(Adw.ApplicationWindow):
                     "These switches apply to the print server as a whole. "
                     "Printers, drivers, queues, defaults, and per-printer options are not managed here."
                 ),
-                icon_name="dialog-information-symbolic",
+                icon_name="pycups-dialog-information-symbolic",
             )
         )
         page.add(scope)
@@ -293,12 +363,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         return page
 
     def _build_maintenance_page(self) -> Adw.PreferencesPage:
-        page = Adw.PreferencesPage(title=_("Maintenance"), icon_name="applications-system-symbolic")
+        page = Adw.PreferencesPage(title=_("Maintenance"), icon_name="pycups-applications-system-symbolic")
         info = Adw.PreferencesGroup(title=_("Local print service"))
         self.system_info_row = Adw.ActionRow(
             title=_("Reading CUPS information…"),
             subtitle=_("Server, user, version, default destination, and queue count."),
-            icon_name="printer-symbolic",
+            icon_name="pycups-printer-symbolic",
         )
         info.add(self.system_info_row)
         page.add(info)
@@ -307,7 +377,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         web = Adw.ActionRow(
             title=_("Open CUPS web interface"),
             subtitle="http://localhost:631",
-            icon_name="web-browser-symbolic",
+            icon_name="pycups-web-browser-symbolic",
             activatable=True,
         )
         web.connect("activated", self._open_cups_web)
@@ -315,7 +385,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         refresh = Adw.ActionRow(
             title=_("Refresh all live values"),
             subtitle=_("Reload retention, global server settings, and service information."),
-            icon_name="view-refresh-symbolic",
+            icon_name="pycups-view-refresh-symbolic",
             activatable=True,
         )
         refresh.connect("activated", lambda _row: self._reload_all())
@@ -326,7 +396,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         clear = Adw.ActionRow(
             title=_("Delete all job history now"),
             subtitle=_("Purges retained files and metadata for every job visible to CUPS."),
-            icon_name="user-trash-symbolic",
+            icon_name="pycups-user-trash-symbolic",
             activatable=True,
         )
         clear.add_css_class("error")

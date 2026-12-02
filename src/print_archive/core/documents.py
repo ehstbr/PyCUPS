@@ -16,6 +16,9 @@ from .temp_store import PrivateTempStore
 MIME_SUFFIXES = {
     "application/pdf": ".pdf",
     "application/postscript": ".ps",
+    "application/eps": ".eps",
+    "application/x-eps": ".eps",
+    "application/vnd.cups-postscript": ".ps",
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/gif": ".gif",
@@ -25,15 +28,18 @@ MIME_SUFFIXES = {
 
 
 def detect_mime(path: Path, declared: str | None = None) -> str:
-    if declared and declared not in {"application/octet-stream", "application/vnd.cups-raw"}:
-        return declared
-    header = path.read_bytes()[:16]
+    with path.open("rb") as stream:
+        header = stream.read(1024)
     if header.startswith(b"%PDF-"):
         return "application/pdf"
+    if b"%!PS-Adobe" in header:
+        return "application/postscript"
     if header.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if header.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
+    if declared and declared not in {"application/octet-stream", "application/vnd.cups-raw"}:
+        return declared
     guessed, _encoding = mimetypes.guess_type(path.name)
     return guessed or declared or "application/octet-stream"
 
@@ -79,11 +85,19 @@ def prepare_documents(
 
     if all(doc.is_pdf for doc in docs):
         if len(docs) == 1:
-            pdf_path = docs[0].path
-        else:
-            pdf_path = store.path(f"job-{job.job_id}-combined.pdf")
-            combine_pdfs((doc.path for doc in docs), pdf_path)
+            doc = docs[0]
+            return PreparedJob(job, docs, doc.path, doc.page_count, "pdf")
+        pdf_path = store.path(f"job-{job.job_id}-combined.pdf")
+        combine_pdfs((doc.path for doc in docs), pdf_path)
         return PreparedJob(job, docs, pdf_path, page_count(pdf_path, "application/pdf"), "pdf")
+
+    if any(doc.is_postscript for doc in docs) and all(
+        doc.is_pdf or doc.is_postscript for doc in docs
+    ):
+        # Conversion is intentionally deferred until the user selects this job
+        # and either enables automatic conversion or presses the preview button.
+        original_path = docs[0].path if len(docs) == 1 else None
+        return PreparedJob(job, docs, original_path, None, "postscript")
 
     if len(docs) == 1:
         doc = docs[0]

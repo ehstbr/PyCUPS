@@ -27,6 +27,7 @@ from .page_ranges import PageSelection, all_pages
 from .preview import render_pdf_page
 from .print_preview import compose_reprint_preview
 from .printer_capabilities import parse_printer_capabilities
+from .postscript import convert_postscript_job
 from .temp_store import PrivateTempStore
 
 
@@ -191,7 +192,10 @@ class CupsService:
             scaling,
             self.store,
         )
-        return render_pdf_page(preview_pdf, 1, self.store, width=900)
+        try:
+            return render_pdf_page(preview_pdf, 1, self.store, width=900)
+        finally:
+            preview_pdf.unlink(missing_ok=True)
 
     def retrieve_job(self, job: PrintJob) -> PreparedJob:
         docs: list[RetrievedDocument] = []
@@ -224,6 +228,15 @@ class CupsService:
                     )
                 ) from error
             raise DocumentUnavailableError(_document_error_message(error)) from error
+
+    def convert_postscript(self, prepared: PreparedJob) -> PreparedJob:
+        """Convert an already retrieved PS job only when explicitly requested by the UI."""
+
+        return convert_postscript_job(
+            prepared,
+            self.store,
+            command_runner=self._run,
+        )
 
     def reprint(
         self,
@@ -265,6 +278,8 @@ class CupsService:
                 ) from error
             return ReprintResult(prepared.job.job_id, True, _("all pages"))
 
+        if prepared.preview_kind == "postscript":
+            raise CupsServiceError(_("Convert the PostScript job to PDF before changing print options."))
         if prepared.preview_kind == "raw":
             raise CupsServiceError(
                 _("Raw printer data can only be restarted exactly on its original printer.")
@@ -314,10 +329,11 @@ class CupsService:
         return ReprintResult(new_job_id, False, page_description)
 
     def export_original(self, prepared: PreparedJob, destination: Path) -> Path:
-        if prepared.printable_path is None:
+        source = prepared.export_path
+        if source is None:
             raise DocumentUnavailableError(_("This job cannot be exported as a single file."))
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(prepared.printable_path, destination)
+        shutil.copy2(source, destination)
         return destination
 
     def purge_job(self, job_id: int) -> None:

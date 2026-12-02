@@ -1,6 +1,6 @@
 project(
   'print-archive',
-  version: '0.1.14',
+  version: '0.1.23',
   meson_version: '>= 1.0.0',
 )
 
@@ -25,6 +25,8 @@ python.install_sources(
     'src/print_archive/core/http.py',
     'src/print_archive/core/onboarding.py',
     'src/print_archive/core/page_ranges.py',
+    'src/print_archive/core/postscript.py',
+    'src/print_archive/core/preferences.py',
     'src/print_archive/core/preview.py',
     'src/print_archive/core/preview_view.py',
     'src/print_archive/core/print_preview.py',
@@ -109,5 +111,7 @@ install_data(
   'version.json',
   install_dir: join_paths(get_option('datadir'), 'doc', 'print-archive'),
 )
+
+install_subdir('data/fallback-icons', install_dir: join_paths(get_option('datadir'), 'print-archive'))
 
 subdir('po')

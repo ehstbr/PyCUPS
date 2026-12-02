@@ -57,7 +57,7 @@ class UpdateWindow(Adw.ApplicationWindow):
         page.append(hero_clamp)
 
         icon = Gtk.Image(
-            icon_name=("dialog-warning-symbolic" if mandatory else "software-update-available-symbolic"),
+            icon_name=("pycups-dialog-warning-symbolic" if mandatory else "pycups-software-update-available-symbolic"),
             pixel_size=56,
         )
         if mandatory:

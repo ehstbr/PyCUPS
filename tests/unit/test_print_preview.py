@@ -11,7 +11,7 @@ from print_archive.models import MediaOption
 
 class PrintPreviewTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.store = PrivateTempStore(prefix="print-preview-test-")
+        self.store = PrivateTempStore()
         self.source = self.store.path("source.pdf")
         writer = PdfWriter()
         writer.add_blank_page(width=200, height=100)

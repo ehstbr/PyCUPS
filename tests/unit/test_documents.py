@@ -62,7 +62,7 @@ class DocumentTests(unittest.TestCase):
             self.assertEqual(widths, [200.0, 203.0, 206.0, 207.0, 208.0, 209.0])
 
     def test_combines_multi_document_pdf_job(self) -> None:
-        with PrivateTempStore(prefix="print-archive-test-") as store:
+        with PrivateTempStore() as store:
             first = store.path("one.pdf")
             second = store.path("two.pdf")
             make_pdf(first, 2)
@@ -80,7 +80,7 @@ class DocumentTests(unittest.TestCase):
             self.assertEqual(len(PdfReader(str(prepared.printable_path)).pages), 5)
 
     def test_cached_jobs_keep_separate_spool_copies(self) -> None:
-        with PrivateTempStore(prefix="print-archive-test-") as store:
+        with PrivateTempStore() as store:
             first_source = store.path("incoming-two-pages.pdf")
             make_pdf(first_source, 2)
             first = normalize_retrieved_document(

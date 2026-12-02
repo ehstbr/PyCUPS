@@ -2,6 +2,59 @@
 
 All notable changes to PyCUPS are documented here.
 
+## 0.1.22 — 2026-12-01
+
+- Enable calendar selection only on dates that contain retained jobs.
+- Adapt quick date ranges to the available history.
+
+## 0.1.21 — 2026-12-01
+
+- Filter history by a calendar day, an inclusive date range, or the last 7 or 14 days.
+
+## 0.1.20 — 2026-12-01
+
+- Use app-specific names for bundled symbolic icons.
+- Keep reprint format badges fully visible and remove the changing preview subtitle.
+
+## 0.1.18 — 2026-12-01
+
+- Show separate progress messages for PostScript conversion and sheet preview.
+- Prefetch the next selected sheet and reuse rendered previews while print options stay the same.
+
+## 0.1.17 — 2026-12-01
+
+- Recover temporary spool copies and previews left by crashed sessions while preserving active sessions.
+- Reuse the page count for single-document PDFs and retain unchanged printer filter widgets.
+
+## 0.1.16 — 2026-12-01
+
+- Recycle history rows with GTK ListView and bound reads for file detection and text previews.
+- Bundle symbolic SVG fallbacks that follow the GTK foreground color.
+- Restart retained PostScript directly or convert a temporary PDF for print options and preview.
+
+## 0.1.15 — 2026-12-01
+
+- Recognize standard PostScript, EPS, and CUPS PostScript spool documents,
+  including raw files whose content starts with the PostScript signature.
+- Defer every PostScript conversion until its job is selected. With automatic
+  conversion disabled by default, the preview area offers an explicit
+  **Convert and preview** action.
+- Add a persistent **Preview** settings page where automatic conversion can be
+  enabled; converted files remain private, temporary, and are removed when
+  PyCUPS closes.
+- Convert through Ghostscript in noninteractive `SAFER` mode with a bounded
+  timeout, private permissions, clear failure messages, and no modification of
+  the retained original.
+- Preserve **Export original** as the original PS file while using the
+  temporary PDF for preview, page navigation, and flexible reprinting.
+- Stop selecting and retrieving the first history item automatically at
+  startup, so document work begins only after an explicit job selection.
+- Skip the expensive destruction and recreation of every GTK history row when
+  the 10-second CUPS refresh returns unchanged job metadata, and cache each
+  row's normalized search text.
+- Add conversion, preferences, packaging, security-flag, export-preservation,
+  and refresh-regression tests.
+
 ## 0.1.14 — 2026-08-20
 
 - Attach the preview's drag gesture to the stationary scrolled viewport rather

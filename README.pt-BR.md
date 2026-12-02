@@ -13,7 +13,7 @@
     <a href="CHANGELOG.md">Histórico de alterações</a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/versão-0.1.14-e95420?style=flat-square" alt="PyCUPS versão 0.1.14">
+    <img src="https://img.shields.io/badge/versão-0.1.23-e95420?style=flat-square" alt="PyCUPS versão 0.1.23">
     <img src="https://img.shields.io/badge/plataforma-Linux-f0c674?style=flat-square&logo=linux&logoColor=111" alt="Linux">
     <img src="https://img.shields.io/badge/desktop-GNOME-4a86cf?style=flat-square&logo=gnome&logoColor=white" alt="Desktop GNOME">
     <img src="https://img.shields.io/badge/GTK-4-4a86cf?style=flat-square&logo=gtk&logoColor=white" alt="GTK 4">
@@ -73,7 +73,7 @@ O PyCUPS é especialmente útil para:
 | Área | O que o PyCUPS oferece |
 | --- | --- |
 | Histórico | Lista atualizada do CUPS, busca, filtros por estado e seleção de todas, uma ou várias impressoras |
-| Preview | Páginas de PDF, imagens e textos; zoom, roda do mouse, 100%, ajustar à janela, rotação, barras e arraste |
+| Preview | Páginas de PDF, conversão de PostScript sob demanda, imagens e textos; zoom, roda do mouse, 100%, ajustar à janela, rotação, barras e arraste |
 | Reimpressão | Reinício exato do CUPS ou novo PDF com intervalos de páginas, destino, papel, escala e cópias |
 | Exportação | Salva o documento original retido por meio da API autorizada do CUPS |
 | Retenção | Valores editáveis para arquivos, histórico e `MaxJobs`, com autorização explícita pelo PolicyKit |
@@ -156,7 +156,7 @@ APT para resolver automaticamente as dependências do sistema:
 ```bash
 cd ~/Downloads
 sudo apt update
-sudo apt install ./print-archive_0.1.14_all.deb
+sudo apt install ./print-archive_0.1.23_all.deb
 ```
 
 Abra **PyCUPS** na grade de aplicativos ou execute:
@@ -178,15 +178,15 @@ sudo apt update
 sudo apt install \
   python3 python3-gi python3-gi-cairo python3-cups python3-pypdf \
   gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 \
-  gir1.2-soup-3.0 poppler-utils cups-client cups-daemon \
+  gir1.2-soup-3.0 poppler-utils ghostscript cups-client cups-daemon \
   pkexec gettext
 ```
 
 Depois, extraia e execute o pacote-fonte publicado no GitHub:
 
 ```bash
-unzip PyCUPS-0.1.14.zip
-cd PyCUPS-0.1.14
+unzip PyCUPS-0.1.23.zip
+cd PyCUPS-0.1.23
 ./run.sh
 ```
 
@@ -209,9 +209,11 @@ inicialização ou simples navegação**. É necessário pressionar **Aplicar e
 continuar** e autorizar a alteração pelo PolicyKit. **Pular sem alterar**
 preserva exatamente a configuração existente do CUPS.
 
-Somente um indicador de onboarding concluído é salvo na pasta de configuração
-XDG do usuário, normalmente `~/.config/pycups/state.json`. Esse arquivo não
-contém documentos, metadados, valores do CUPS, usuário ou senha.
+Um indicador de onboarding concluído é salvo na pasta de configuração XDG do
+usuário, normalmente `~/.config/pycups/state.json`. As preferências locais da
+interface, atualmente a opção de conversão automática de PostScript, ficam em
+`~/.config/pycups/preferences.json`. Nenhum desses arquivos contém documentos,
+metadados de jobs, valores do CUPS, usuário ou senha.
 
 Após salvar a retenção ou as opções de servidor, todo o aplicativo permanece
 bloqueado pelo diálogo **Reiniciando CUPS…**. O PyCUPS cria novas conexões IPP
@@ -233,6 +235,16 @@ O visualizador principal possui:
 A rotação altera somente o que aparece na tela. Ela não modifica o arquivo
 retido nem a orientação física de uma reimpressão.
 
+### Preview de PostScript
+
+Jobs PostScript nunca são convertidos enquanto o PyCUPS apenas carrega ou
+atualiza o histórico. Depois que você seleciona explicitamente um job PS, a
+área de preview oferece **Converter e visualizar**. Em Configurações › Preview,
+é possível fazer essa mesma conversão automaticamente após a seleção. O
+Ghostscript roda em modo `SAFER`, sem interação, e grava um PDF temporário
+privado; **Exportar original** continua salvando o arquivo PS retido. O PDF
+convertido é apagado ao encerrar o PyCUPS.
+
 ## Reinício exato e reimpressão flexível de PDF
 
 - **Reinício exato:** o CUPS reinicia todas as páginas, uma cópia, na impressora
@@ -245,7 +257,9 @@ retido nem a orientação física de uma reimpressão.
 - **Formatos brutos e térmicos:** quando retidos, podem ser reiniciados
   exatamente, mas não são renderizados nem divididos em páginas.
 - **Vários documentos:** jobs compostos somente por PDFs são unidos na ordem.
-  Formatos mistos permanecem limitados ao reinício exato.
+  Jobs contendo apenas PDF e PostScript também podem ser unidos após a
+  conversão do PS; outros formatos mistos permanecem limitados ao reinício
+  exato.
 
 Exemplo para um PDF retido com dez páginas:
 
@@ -284,6 +298,7 @@ Escolha valores adequados à máquina e monitore o armazenamento de spool do CUP
 - Desenvolvido para Ubuntu 24.04 ou posterior e sistemas GNOME semelhantes
   baseados em Debian, com Python 3.12, GTK 4, Libadwaita 1.5, CUPS e PolicyKit.
 - O preview de PDF exige `pdftoppm`, fornecido por `poppler-utils`.
+- A conversão do preview de PostScript exige `gs`, fornecido por `ghostscript`.
 - Arquivos criptografados, malformados ou incompatíveis podem não ter preview.
 - As permissões dependem da política local do CUPS e do proprietário do job.
 - O PyCUPS gerencia um conjunto limitado de valores **globais** do CUPS; ele

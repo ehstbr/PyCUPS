@@ -68,7 +68,7 @@ class CupsRestartWindow(Adw.Window):
         )
         self.visual.add_named(self.spinner, "waiting")
         warning = Gtk.Image(
-            icon_name="dialog-warning-symbolic",
+            icon_name="pycups-dialog-warning-symbolic",
             pixel_size=48,
             css_classes=["warning"],
         )
@@ -110,14 +110,14 @@ class CupsRestartWindow(Adw.Window):
         )
         retry = labeled_button(
             _("Try again"),
-            "view-refresh-symbolic",
+            "pycups-view-refresh-symbolic",
             css_classes=["suggested-action"],
         )
         retry.connect("clicked", lambda _button: self._retry())
         self.actions.append(retry)
         close_app = labeled_button(
             _("Close PyCUPS"),
-            "window-close-symbolic",
+            "pycups-window-close-symbolic",
             css_classes=["destructive-action"],
         )
         close_app.connect("clicked", lambda _button: self._on_quit())

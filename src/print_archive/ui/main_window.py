@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
+from calendar import monthrange
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import gi
@@ -14,6 +15,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 from .. import APP_NAME
 from ..core.preview import render_pdf_page
+from ..core.preferences import AppPreferencesStore
 from ..core.preview_view import (
     MAX_ZOOM_PERCENT,
     MIN_ZOOM_PERCENT,
@@ -61,16 +63,22 @@ class MainWindow(Adw.ApplicationWindow):
         service: object | None,
         runner: AsyncRunner,
         *,
+        preferences: AppPreferencesStore,
         startup_error: str | None = None,
     ) -> None:
         super().__init__(application=application, title=APP_NAME)
         self.set_default_size(1120, 720)
         self.service = service
         self.runner = runner
+        self.preferences = preferences
         self.settings_window: SettingsWindow | None = None
         self.jobs: list[PrintJob] = []
-        self._row_jobs: dict[Gtk.Widget, PrintJob] = {}
+        self._jobs_initialized = False
+        self._jobs_by_id: dict[int, PrintJob] = {}
+        self._updating_job_model = False
+        self._job_search_text: dict[int, str] = {}
         self._prepared_cache: dict[int, PreparedJob] = {}
+        self._postscript_conversions: set[int] = set()
         self.current_job: PrintJob | None = None
         self.current_prepared: PreparedJob | None = None
         self.current_page = 1
@@ -100,7 +108,7 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar.add_top_bar(header)
 
         refresh = Gtk.Button(
-            icon_name="view-refresh-symbolic",
+            icon_name="pycups-view-refresh-symbolic",
             tooltip_text=_("Refresh (Ctrl+R)"),
         )
         refresh.set_action_name("app.refresh")
@@ -113,7 +121,7 @@ class MainWindow(Adw.ApplicationWindow):
         menu_model.append(_("About {app_name}").format(app_name=APP_NAME), "app.about")
         menu_model.append(_("Quit"), "app.quit")
         menu = Gtk.MenuButton(
-            icon_name="open-menu-symbolic",
+            icon_name="pycups-open-menu-symbolic",
             tooltip_text=_("Main menu"),
             menu_model=menu_model,
         )
@@ -154,6 +162,7 @@ class MainWindow(Adw.ApplicationWindow):
             "notify::selected", self._filters_changed
         )
         filters.append(self.filter_dropdown)
+        filters.append(self._build_date_filter())
         root.append(filters)
 
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
@@ -172,12 +181,18 @@ class MainWindow(Adw.ApplicationWindow):
         self.list_stack = Gtk.Stack()
         self.list_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
 
-        self.job_list = Gtk.ListBox(
-            selection_mode=Gtk.SelectionMode.SINGLE,
-            css_classes=["boxed-list"],
-        )
-        self.job_list.set_filter_func(self._filter_job_row)
-        self.job_list.connect("row-selected", self._job_selected)
+        self.job_items = Gtk.StringList.new([])
+        self.job_selection = Gtk.SingleSelection.new(None)
+        self.job_selection.set_autoselect(False)
+        self.job_selection.set_can_unselect(True)
+        self.job_selection.set_model(self.job_items)
+        self.job_selection.connect("notify::selected-item", self._job_selected)
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self._setup_job_row)
+        factory.connect("bind", self._bind_job_row)
+        self.job_list = Gtk.ListView.new(self.job_selection, factory)
+        self.job_list.add_css_class("rich-list")
+        self.job_list.set_show_separators(True)
         scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroller.set_margin_start(12)
         scroller.set_margin_end(6)
@@ -194,7 +209,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.list_stack.add_named(loading_box, "loading")
 
         self.empty_page = Adw.StatusPage(
-            icon_name="printer-symbolic",
+            icon_name="pycups-printer-symbolic",
             title=_("No print jobs"),
             description=_("Jobs retained by the local CUPS service will appear here."),
         )
@@ -206,14 +221,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.detail_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
 
         welcome = Adw.StatusPage(
-            icon_name="document-print-preview-symbolic",
+            icon_name="pycups-document-print-preview-symbolic",
             title=_("Select a print job"),
             description=_("Preview its retained file, export it, or reprint all or selected PDF pages."),
         )
         self.detail_stack.add_named(welcome, "welcome")
 
         self.detail_error = Adw.StatusPage(
-            icon_name="dialog-error-symbolic",
+            icon_name="pycups-dialog-error-symbolic",
             title=_("Print service unavailable"),
         )
         self.detail_stack.add_named(self.detail_error, "error")
@@ -241,7 +256,11 @@ class MainWindow(Adw.ApplicationWindow):
         preview_spinner = Gtk.Spinner(spinning=True, width_request=32, height_request=32)
         preview_spinner.set_halign(Gtk.Align.CENTER)
         preview_loading.append(preview_spinner)
-        preview_loading.append(Gtk.Label(label=_("Retrieving the retained file…"), css_classes=["dim-label"]))
+        self.preview_loading_label = Gtk.Label(
+            label=_("Retrieving the retained file…"),
+            css_classes=["dim-label"],
+        )
+        preview_loading.append(self.preview_loading_label)
         self.preview_stack.add_named(preview_loading, "loading")
 
         self.preview_picture = Gtk.DrawingArea(
@@ -312,10 +331,30 @@ class MainWindow(Adw.ApplicationWindow):
         self.preview_stack.add_named(text_scroller, "text")
 
         self.preview_status = Adw.StatusPage(
-            icon_name="document-print-symbolic",
+            icon_name="pycups-document-print-symbolic",
             title=_("Preview unavailable"),
         )
         self.preview_stack.add_named(self.preview_status, "status")
+
+        self.postscript_status = Adw.StatusPage(
+            icon_name="pycups-document-print-preview-symbolic",
+            title=_("PostScript preview"),
+            description=_(
+                "Convert this retained PostScript job to a temporary PDF to preview it. "
+                "The original spool file is not changed."
+            ),
+        )
+        self.postscript_convert_button = labeled_button(
+            _("Convert and preview"),
+            "pycups-document-send-symbolic",
+            halign=Gtk.Align.CENTER,
+            css_classes=["suggested-action"],
+        )
+        self.postscript_convert_button.connect(
+            "clicked", self._convert_current_postscript
+        )
+        self.postscript_status.set_child(self.postscript_convert_button)
+        self.preview_stack.add_named(self.postscript_status, "postscript")
         content.append(self.preview_stack)
 
         self.preview_controls = Gtk.Box(
@@ -324,13 +363,13 @@ class MainWindow(Adw.ApplicationWindow):
             visible=False,
         )
         rotate_left = Gtk.Button(
-            icon_name="object-rotate-left-symbolic",
+            icon_name="pycups-object-rotate-left-symbolic",
             tooltip_text=_("Rotate preview left"),
         )
         rotate_left.connect("clicked", lambda _button: self._rotate_preview(-90))
         self.preview_controls.append(rotate_left)
         rotate_right = Gtk.Button(
-            icon_name="object-rotate-right-symbolic",
+            icon_name="pycups-object-rotate-right-symbolic",
             tooltip_text=_("Rotate preview right"),
         )
         rotate_right.connect("clicked", lambda _button: self._rotate_preview(90))
@@ -342,7 +381,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.preview_controls.append(separator)
 
         zoom_out = Gtk.Button(
-            icon_name="zoom-out-symbolic",
+            icon_name="pycups-zoom-out-symbolic",
             tooltip_text=_("Zoom out"),
         )
         zoom_out.connect("clicked", lambda _button: self._step_preview_zoom(-1))
@@ -366,20 +405,20 @@ class MainWindow(Adw.ApplicationWindow):
         self.preview_controls.append(self.preview_zoom)
         self.preview_controls.append(Gtk.Label(label="%", css_classes=["dim-label"]))
         zoom_in = Gtk.Button(
-            icon_name="zoom-in-symbolic",
+            icon_name="pycups-zoom-in-symbolic",
             tooltip_text=_("Zoom in"),
         )
         zoom_in.connect("clicked", lambda _button: self._step_preview_zoom(1))
         self.preview_controls.append(zoom_in)
         fit = Gtk.Button(
-            icon_name="zoom-fit-best-symbolic",
+            icon_name="pycups-zoom-fit-best-symbolic",
             tooltip_text=_("Fit preview to window"),
         )
         fit.connect("clicked", lambda _button: self._fit_preview())
         self.preview_controls.append(fit)
         actual_size = labeled_button(
             _("100%"),
-            "zoom-original-symbolic",
+            "pycups-zoom-original-symbolic",
             tooltip_text=_("Show preview at actual pixel size"),
         )
         actual_size.connect("clicked", lambda _button: self._set_actual_preview_size())
@@ -394,12 +433,12 @@ class MainWindow(Adw.ApplicationWindow):
         self.preview_controls.append(self.page_separator)
 
         self.page_controls = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
-        self.previous_page = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text=_("Previous page"))
+        self.previous_page = Gtk.Button(icon_name="pycups-go-previous-symbolic", tooltip_text=_("Previous page"))
         self.previous_page.connect("clicked", lambda _button: self._show_pdf_page(self.current_page - 1))
         self.page_controls.append(self.previous_page)
         self.page_label = Gtk.Label(label=_("Page 1 of 1"))
         self.page_controls.append(self.page_label)
-        self.next_page = Gtk.Button(icon_name="go-next-symbolic", tooltip_text=_("Next page"))
+        self.next_page = Gtk.Button(icon_name="pycups-go-next-symbolic", tooltip_text=_("Next page"))
         self.next_page.connect("clicked", lambda _button: self._show_pdf_page(self.current_page + 1))
         self.page_controls.append(self.next_page)
         self.page_controls.set_visible(False)
@@ -408,7 +447,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         actions = Gtk.Box(spacing=8, halign=Gtk.Align.END)
         self.delete_button = Gtk.Button(
-            icon_name="user-trash-symbolic",
+            icon_name="pycups-user-trash-symbolic",
             tooltip_text=_("Permanently delete this retained job"),
             css_classes=["destructive-action"],
         )
@@ -416,14 +455,14 @@ class MainWindow(Adw.ApplicationWindow):
         actions.append(self.delete_button)
         self.export_button = labeled_button(
             _("Export original"),
-            "document-save-symbolic",
+            "pycups-document-save-symbolic",
             sensitive=False,
         )
         self.export_button.connect("clicked", self._export)
         actions.append(self.export_button)
         self.reprint_button = labeled_button(
             _("Reprint"),
-            "document-print-symbolic",
+            "pycups-document-print-symbolic",
             sensitive=False,
             css_classes=["suggested-action"],
         )
@@ -451,26 +490,23 @@ class MainWindow(Adw.ApplicationWindow):
         self._refresh_in_progress = False
         if self._cups_restart_in_progress:
             return
-        selected_job_id = self.current_job.job_id if self.current_job else None
+        if self._jobs_initialized and jobs == self.jobs:
+            # CUPS is polled periodically. Avoid destroying and rebuilding
+            # hundreds of GTK widgets when no job metadata actually changed.
+            self.list_stack.set_visible_child_name("jobs" if jobs else "empty")
+            return
+        self._jobs_by_id = {job.job_id: job for job in jobs}
         self.jobs = jobs
-        # Update the checklist before rows are added. Gtk.ListBox evaluates its
-        # filter as each row enters the model; on the first load the printer
-        # selection is still empty until this call populates "All printers".
+        self._jobs_initialized = True
+        self._job_search_text = {
+            job.job_id: " ".join(
+                (str(job.job_id), job.title, job.user, job.printer, job.state_label)
+            ).casefold()
+            for job in jobs
+        }
         self.printer_filter.update_printers([job.printer for job in jobs])
-        self._row_jobs.clear()
-        while child := self.job_list.get_first_child():
-            self.job_list.remove(child)
-        for job in jobs:
-            row = self._job_row(job)
-            self._row_jobs[row] = job
-            self.job_list.append(row)
-        # Re-evaluate explicitly as a guard for GTK versions that cache the
-        # visibility decided while rebuilding the list.
-        self.job_list.invalidate_filter()
+        self._filters_changed()
         self.list_stack.set_visible_child_name("jobs" if jobs else "empty")
-        if jobs:
-            if selected_job_id is None or not self._select_job(selected_job_id):
-                self._select_first_visible_job()
 
     def _jobs_failed(self, error: BaseException) -> None:
         self._refresh_in_progress = False
@@ -478,7 +514,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self.empty_page.set_title(_("Could not load print history"))
         self.empty_page.set_description(str(error))
-        self.empty_page.set_icon_name("dialog-error-symbolic")
+        self.empty_page.set_icon_name("pycups-dialog-error-symbolic")
         self.list_stack.set_visible_child_name("empty")
         self.detail_error.set_description(str(error))
         self.detail_stack.set_visible_child_name("error")
@@ -486,43 +522,38 @@ class MainWindow(Adw.ApplicationWindow):
     def _show_startup_error(self, error: str) -> None:
         self.empty_page.set_title(_("Print service unavailable"))
         self.empty_page.set_description(error)
-        self.empty_page.set_icon_name("dialog-error-symbolic")
+        self.empty_page.set_icon_name("pycups-dialog-error-symbolic")
         self.list_stack.set_visible_child_name("empty")
         self.detail_error.set_description(error)
         self.detail_stack.set_visible_child_name("error")
 
-    def _job_row(self, job: PrintJob) -> Adw.ActionRow:
+    def _setup_job_row(self, _factory, item: Gtk.ListItem) -> None:
+        row = Adw.ActionRow(icon_name="pycups-document-print-symbolic", use_markup=False)
+        row.status_label = Gtk.Label(valign=Gtk.Align.CENTER, css_classes=["caption"])
+        row.add_suffix(row.status_label)
+        item.set_child(row)
+
+    def _bind_job_row(self, _factory, item: Gtk.ListItem) -> None:
+        job = self._jobs_by_id[int(item.get_item().get_string())]
+        row = item.get_child()
         date = _format_date(job.date)
         pages = (
             _("{count} pages").format(count=job.pages)
             if job.pages is not None
             else _("page count unknown")
         )
-        row = Adw.ActionRow(
-            icon_name="document-print-symbolic",
-            use_markup=False,
-        )
         row.set_title(job.title)
         row.set_subtitle(
             f"#{job.job_id} · {date}\n{job.printer} · {job.user} · {pages}"
         )
-        status = Gtk.Label(label=_(job.state_label), valign=Gtk.Align.CENTER, css_classes=["caption"])
-        row.add_suffix(status)
-        return row
+        row.status_label.set_text(_(job.state_label))
 
-    def _filter_job_row(self, row: Gtk.ListBoxRow) -> bool:
-        job = self._row_jobs.get(row)
-        if job is None:
-            return True
-        query = self.search.get_text().strip().casefold()
-        haystack = " ".join(
-            (str(job.job_id), job.title, job.user, job.printer, job.state_label)
-        ).casefold()
+    def _matches_job(self, job: PrintJob, query: str, selected_filter: int) -> bool:
+        haystack = self._job_search_text.get(job.job_id, "")
         if query and query not in haystack:
             return False
         if not self.printer_filter.matches(job.printer):
             return False
-        selected_filter = self.filter_dropdown.get_selected()
         if selected_filter == 1:
             return job.state == 9
         if selected_filter == 2:
@@ -531,30 +562,169 @@ class MainWindow(Adw.ApplicationWindow):
             return job.state in {7, 8}
         return True
 
-    def _filters_changed(self, *_args: object) -> None:
-        self.job_list.invalidate_filter()
-        selected = self.job_list.get_selected_row()
-        if selected is None or not self._filter_job_row(selected):
-            self._select_first_visible_job()
+    def _job_dates(self) -> set[date]:
+        return {job.date.date() for job in self.jobs if job.date is not None}
 
-    def _select_first_visible_job(self) -> None:
-        row = self.job_list.get_first_child()
-        while row is not None:
-            if self._filter_job_row(row):
-                self.job_list.select_row(row)
+    def _build_date_filter(self) -> Gtk.MenuButton:
+        self._date_range: tuple[date, date] | None = None
+        self._recent_days: int | None = None
+        self.date_filter = Gtk.MenuButton(label=_("All dates"))
+        self.date_filter.set_tooltip_text(_("Filter by job date"))
+        popover = Gtk.Popover()
+        self.date_filter.set_popover(popover)
+        popover.connect("show", self._populate_date_filter)
+        return self.date_filter
+
+    def _populate_date_filter(self, popover: Gtk.Popover) -> None:
+        available = self._job_dates()
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for edge in ("top", "bottom", "start", "end"):
+            panel.set_property(f"margin-{edge}", 12)
+        popover.set_child(panel)
+
+        clear = Gtk.Button(label=_("All dates"))
+        clear.connect("clicked", lambda _button: self._apply_date_filter(_("All dates")))
+        panel.append(clear)
+        if not available:
+            panel.append(Gtk.Label(label=_("No jobs with dates")))
+            return
+
+        oldest, newest = min(available), max(available)
+        span = (newest - oldest).days + 1
+        shortcuts = Gtk.Box(spacing=6, homogeneous=True)
+        panel.append(shortcuts)
+        for days in sorted({(span * part + 2) // 3 for part in (1, 2, 3)}):
+            label = _("Last {days} days").format(days=days) if days > 1 else _("Last day")
+            button = Gtk.Button(label=label)
+            button.connect("clicked", lambda _button, days=days, label=label:
+                           self._apply_date_filter(label, recent_days=days))
+            shortcuts.append(button)
+
+        header = Gtk.Box(spacing=6)
+        previous = Gtk.Button(icon_name="pycups-go-previous-symbolic", tooltip_text=_("Previous month"))
+        following = Gtk.Button(icon_name="pycups-go-next-symbolic", tooltip_text=_("Next month"))
+        month_label = Gtk.Label(hexpand=True)
+        for widget in (previous, month_label, following):
+            header.append(widget)
+        panel.append(header)
+        grid = Gtk.Grid(column_homogeneous=True, row_spacing=3, column_spacing=3)
+        panel.append(grid)
+        hint = Gtk.Label(label=_("Choose the first day"), wrap=True)
+        panel.append(hint)
+        month = (self._date_range[0] if self._date_range else newest).replace(day=1)
+        first_month, last_month = oldest.replace(day=1), newest.replace(day=1)
+        month = min(max(month, first_month), last_month)
+        anchor: date | None = None
+        day_buttons: dict[date, Gtk.Button] = {}
+        colors = Gtk.CssProvider()
+        colors.load_from_data(b"""
+            button.range-endpoint {
+                background: #b6450b;
+                color: #ffffff;
+            }
+            button.range-interior {
+                background: alpha(#f07824, 0.28);
+            }
+        """)
+
+        def highlight(target: date | None = None) -> None:
+            bounds = sorted((anchor, target or anchor)) if anchor is not None else None
+            for day, button in day_buttons.items():
+                button.remove_css_class("range-endpoint")
+                button.remove_css_class("range-interior")
+                if bounds and day in bounds:
+                    button.add_css_class("range-endpoint")
+                elif bounds and bounds[0] < day < bounds[1]:
+                    button.add_css_class("range-interior")
+
+        def choose(_button: Gtk.Button, day: date) -> None:
+            nonlocal anchor
+            current_dates = self._job_dates()
+            if day not in current_dates:
+                self._populate_date_filter(popover)
                 return
-            row = row.get_next_sibling()
-        self.job_list.unselect_all()
+            if anchor is None or anchor not in current_dates:
+                anchor = day
+                highlight()
+                hint.set_label(_("Choose the last day, or click the same day again"))
+                return
+            first, last = sorted((anchor, day))
+            label = first.strftime("%x") if first == last else f"{first:%x} – {last:%x}"
+            self._apply_date_filter(label, date_range=(first, last))
 
-    def _select_job(self, job_id: int) -> bool:
-        row = self.job_list.get_first_child()
-        while row is not None:
-            job = self._row_jobs.get(row)
-            if job and job.job_id == job_id and self._filter_job_row(row):
-                self.job_list.select_row(row)
-                return True
-            row = row.get_next_sibling()
-        return False
+        def draw() -> None:
+            day_buttons.clear()
+            while child := grid.get_first_child():
+                grid.remove(child)
+            month_label.set_label(month.strftime("%B %Y"))
+            previous.set_sensitive(month > first_month)
+            following.set_sensitive(month < last_month)
+            monday = date(2024, 1, 1)
+            for index in range(7):
+                caption = (monday + timedelta(days=index)).strftime("%a")
+                grid.attach(Gtk.Label(label=caption), index, 0, 1, 1)
+            for day_number in range(1, monthrange(month.year, month.month)[1] + 1):
+                day = month.replace(day=day_number)
+                index = month.weekday() + day_number - 1
+                button = Gtk.Button(label=str(day_number), sensitive=day in available)
+                button.set_tooltip_text(day.strftime("%x"))
+                button.get_style_context().add_provider(colors, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+                day_buttons[day] = button
+                if day in available:
+                    motion = Gtk.EventControllerMotion()
+                    motion.connect("enter", lambda _motion, _x, _y, day=day: highlight(day))
+                    motion.connect("leave", lambda _motion: highlight())
+                    button.add_controller(motion)
+                button.connect("clicked", choose, day)
+                grid.attach(button, index % 7, 1 + index // 7, 1, 1)
+            highlight()
+
+        def move(_button: Gtk.Button, direction: int) -> None:
+            nonlocal month
+            boundary = first_month if direction < 0 else last_month
+            if month == boundary:
+                return
+            offset = -1 if direction < 0 else monthrange(month.year, month.month)[1]
+            month = (month + timedelta(days=offset)).replace(day=1)
+            draw()
+
+        previous.connect("clicked", move, -1)
+        following.connect("clicked", move, 1)
+        draw()
+
+    def _apply_date_filter(
+        self, label: str, *, recent_days: int | None = None,
+        date_range: tuple[date, date] | None = None,
+    ) -> None:
+        self._recent_days = recent_days
+        self._date_range = date_range
+        self.date_filter.set_label(label)
+        self.date_filter.popdown()
+        self._filters_changed()
+
+    def _filters_changed(self, *_args: object) -> None:
+        query = self.search.get_text().strip().casefold()
+        state = self.filter_dropdown.get_selected()
+        date_range = self._date_range
+        if self._recent_days and (available := self._job_dates()):
+            newest = max(available)
+            date_range = (newest - timedelta(days=self._recent_days - 1), newest)
+        ids = [
+            str(job.job_id) for job in self.jobs
+            if self._matches_job(job, query, state)
+            and (date_range is None or (
+                job.date is not None and date_range[0] <= job.date.date() <= date_range[1]
+            ))
+        ]
+        selected = str(self.current_job.job_id) if self.current_job else None
+        self._updating_job_model = True
+        try:
+            self.job_items.splice(0, self.job_items.get_n_items(), ids)
+            if selected in ids:
+                self.job_selection.set_selected(ids.index(selected))
+        finally:
+            self._updating_job_model = False
+        self._job_selected()
 
     def _auto_refresh(self) -> bool:
         if self.get_mapped():
@@ -571,12 +741,17 @@ class MainWindow(Adw.ApplicationWindow):
         self._cancel_preview_scroll_restore()
         return False
 
-    def _job_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
-        if row is None:
+    def _job_selected(self, *_args: object) -> None:
+        if self._updating_job_model:
             return
-        job = self._row_jobs.get(row)
-        if job is None:
+        item = self.job_selection.get_selected_item()
+        if item is None:
+            self._selection_generation += 1
+            self.current_job = None
+            self.current_prepared = None
+            self.detail_stack.set_visible_child_name("welcome")
             return
+        job = self._jobs_by_id[int(item.get_string())]
         if (
             self.current_job is not None
             and self.current_job.job_id == job.job_id
@@ -609,6 +784,7 @@ class MainWindow(Adw.ApplicationWindow):
             )
         )
         self.detail_stack.set_visible_child_name("details")
+        self.preview_loading_label.set_text(_("Retrieving the retained file…"))
         self.preview_stack.set_visible_child_name("loading")
         self._set_page_navigation_visible(False)
         self.reprint_button.set_sensitive(False)
@@ -631,7 +807,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self.current_prepared = prepared
         self.reprint_button.set_sensitive(job.can_restart)
-        self.export_button.set_sensitive(prepared.printable_path is not None)
+        self.export_button.set_sensitive(prepared.export_path is not None)
         self._display_prepared(prepared)
 
     def _prepare_failed(self, job: PrintJob, error: BaseException, generation: int) -> None:
@@ -642,7 +818,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.reprint_button.set_sensitive(job.can_restart)
         self.preview_status.set_title(_("Could not access the retained file"))
         self.preview_status.set_description(str(error))
-        self.preview_status.set_icon_name("dialog-warning-symbolic")
+        self.preview_status.set_icon_name("pycups-dialog-warning-symbolic")
         self.preview_stack.set_visible_child_name("status")
 
     def _display_prepared(self, prepared: PreparedJob) -> None:
@@ -654,12 +830,18 @@ class MainWindow(Adw.ApplicationWindow):
             self._show_visual_preview(prepared.printable_path)
         elif prepared.preview_kind == "text" and prepared.printable_path:
             self.preview_controls.set_visible(False)
-            data = prepared.printable_path.read_bytes()[:262_144]
+            with prepared.printable_path.open("rb") as stream:
+                data = stream.read(262_144)
             text = data.decode("utf-8", errors="replace")
             if prepared.printable_path.stat().st_size > len(data):
                 text += "\n\n[Preview truncated at 256 KiB]"
             self.text_buffer.set_text(text)
             self.preview_stack.set_visible_child_name("text")
+        elif prepared.preview_kind == "postscript":
+            if self.preferences.load().auto_convert_postscript:
+                self._convert_postscript(prepared)
+            else:
+                self._show_postscript_prompt()
         else:
             self.preview_controls.set_visible(False)
             descriptions = {
@@ -671,8 +853,92 @@ class MainWindow(Adw.ApplicationWindow):
             self.preview_status.set_description(
                 descriptions.get(prepared.preview_kind, _("No preview is available for this job."))
             )
-            self.preview_status.set_icon_name("document-print-symbolic")
+            self.preview_status.set_icon_name("pycups-document-print-symbolic")
             self.preview_stack.set_visible_child_name("status")
+
+    def _show_postscript_prompt(self, error: BaseException | None = None) -> None:
+        self.preview_controls.set_visible(False)
+        self._set_page_navigation_visible(False)
+        self.postscript_convert_button.set_sensitive(True)
+        if error is None:
+            self.postscript_status.set_title(_("PostScript preview"))
+            self.postscript_status.set_description(
+                _(
+                    "Convert this retained PostScript job to a temporary PDF to preview it. "
+                    "The original spool file is not changed."
+                )
+            )
+            self.postscript_status.set_icon_name("pycups-document-print-preview-symbolic")
+        else:
+            self.postscript_status.set_title(_("Could not convert this PostScript job"))
+            self.postscript_status.set_description(
+                GLib.markup_escape_text(str(error))
+            )
+            self.postscript_status.set_icon_name("pycups-dialog-warning-symbolic")
+        self.preview_stack.set_visible_child_name("postscript")
+
+    def _convert_current_postscript(self, _button: Gtk.Button) -> None:
+        prepared = self.current_prepared
+        if prepared is not None and prepared.preview_kind == "postscript":
+            self._convert_postscript(prepared)
+
+    def _convert_postscript(self, prepared: PreparedJob) -> None:
+        if self.service is None or prepared.preview_kind != "postscript":
+            return
+        job_id = prepared.job.job_id
+        if job_id in self._postscript_conversions:
+            self.preview_loading_label.set_text(_("Converting PostScript to PDF…"))
+            self.preview_stack.set_visible_child_name("loading")
+            return
+        self._postscript_conversions.add(job_id)
+        self.postscript_convert_button.set_sensitive(False)
+        self.preview_controls.set_visible(False)
+        self.preview_loading_label.set_text(_("Converting PostScript to PDF…"))
+        self.preview_stack.set_visible_child_name("loading")
+        self.runner.submit(
+            lambda: self.service.convert_postscript(prepared),
+            lambda converted: self._postscript_converted(converted, job_id),
+            lambda error: self._postscript_conversion_failed(error, job_id),
+        )
+
+    def _postscript_converted(
+        self,
+        converted: PreparedJob,
+        job_id: int,
+    ) -> None:
+        self._postscript_conversions.discard(job_id)
+        self._prepared_cache[job_id] = converted
+        if (
+            self.current_job is None
+            or self.current_job.job_id != job_id
+        ):
+            return
+        self.current_prepared = converted
+        self.export_button.set_sensitive(converted.export_path is not None)
+        self.reprint_button.set_sensitive(converted.job.can_restart)
+        self._display_prepared(converted)
+
+    def _postscript_conversion_failed(
+        self,
+        error: BaseException,
+        job_id: int,
+    ) -> None:
+        self._postscript_conversions.discard(job_id)
+        if (
+            self.current_job is None
+            or self.current_job.job_id != job_id
+        ):
+            return
+        self._show_postscript_prompt(error)
+
+    def _preview_preferences_changed(self, auto_convert_postscript: bool) -> None:
+        prepared = self.current_prepared
+        if (
+            auto_convert_postscript
+            and prepared is not None
+            and prepared.preview_kind == "postscript"
+        ):
+            self._convert_postscript(prepared)
 
     def _set_page_navigation_visible(self, visible: bool) -> None:
         self.page_separator.set_visible(visible)
@@ -689,6 +955,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self.previous_page.set_sensitive(page > 1)
         self.next_page.set_sensitive(page < prepared.total_pages)
+        self.preview_loading_label.set_text(_("Rendering PDF preview…"))
         self.preview_stack.set_visible_child_name("loading")
         generation = self._selection_generation
         job_id = prepared.job.job_id
@@ -717,7 +984,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self.preview_status.set_title(_("Could not render this PDF"))
         self.preview_status.set_description(str(error))
-        self.preview_status.set_icon_name("dialog-warning-symbolic")
+        self.preview_status.set_icon_name("pycups-dialog-warning-symbolic")
         self.preview_controls.set_visible(False)
         self.preview_stack.set_visible_child_name("status")
 
@@ -740,7 +1007,7 @@ class MainWindow(Adw.ApplicationWindow):
         except Exception as error:
             self.preview_status.set_title(_("Could not render this preview"))
             self.preview_status.set_description(str(error))
-            self.preview_status.set_icon_name("dialog-warning-symbolic")
+            self.preview_status.set_icon_name("pycups-dialog-warning-symbolic")
             self.preview_controls.set_visible(False)
             self.preview_stack.set_visible_child_name("status")
             return
@@ -998,9 +1265,9 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _export(self, _button: Gtk.Button) -> None:
         prepared = self.current_prepared
-        if not prepared or not prepared.printable_path:
+        if not prepared or not prepared.export_path:
             return
-        source = prepared.printable_path
+        source = prepared.export_path
         name = _safe_export_name(prepared.job.title, source.suffix)
         dialog = Gtk.FileDialog(title=_("Export retained document"), initial_name=name)
 
@@ -1065,7 +1332,9 @@ class MainWindow(Adw.ApplicationWindow):
                 application,
                 self.service,
                 self.runner,
+                self.preferences,
                 self.refresh,
+                self._preview_preferences_changed,
                 wait_for_cups_restart,
             )
             self.settings_window.connect("close-request", self._settings_closed)

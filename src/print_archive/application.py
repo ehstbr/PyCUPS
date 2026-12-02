@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from collections.abc import Callable
 
 import gi
@@ -8,11 +9,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import APP_ID, APP_NAME
 from .core.cups_service import CupsService, CupsServiceError
 from .core.onboarding import OnboardingStateStore
+from .core.preferences import AppPreferencesStore
 from .core.updates import UpdateCheckResult, UpdateChecker, UpdateManifest
 from .core.window_presentation import MappedWindowPresenter
 from .ui.main_window import MainWindow
@@ -35,6 +37,7 @@ class PrintArchiveApplication(Adw.Application):
         self.cups_restart_window: CupsRestartWindow | None = None
         self.update_window: UpdateWindow | None = None
         self.onboarding_state = OnboardingStateStore()
+        self.preferences = AppPreferencesStore()
         self.update_checker = UpdateChecker()
         self._startup_update_complete = False
         self._startup_update_in_progress = False
@@ -57,6 +60,17 @@ class PrintArchiveApplication(Adw.Application):
 
     def do_startup(self) -> None:
         Adw.Application.do_startup(self)
+        display = Gdk.Display.get_default()
+        if display is not None:
+            theme = Gtk.IconTheme.get_for_display(display)
+            source_icons = Path(__file__).resolve().parents[2] / "data" / "fallback-icons"
+            for path in (
+                source_icons,
+                *(Path(root) / "print-archive" / "fallback-icons"
+                  for root in GLib.get_system_data_dirs()),
+            ):
+                if path.is_dir():
+                    theme.add_search_path(str(path))
         for name, callback in (
             ("refresh", lambda *_args: self.window and self.window.refresh()),
             ("settings", lambda *_args: self._show_settings()),
@@ -127,7 +141,13 @@ class PrintArchiveApplication(Adw.Application):
                 self.service = CupsService()
             except CupsServiceError as error:
                 if self.window is None:
-                    self.window = MainWindow(self, None, self.runner, startup_error=str(error))
+                    self.window = MainWindow(
+                        self,
+                        None,
+                        self.runner,
+                        preferences=self.preferences,
+                        startup_error=str(error),
+                    )
                 self.window.present()
                 return
         if self.onboarding_window is not None:
@@ -145,7 +165,12 @@ class PrintArchiveApplication(Adw.Application):
         if self.runner is None or self.service is None:
             return
         if self.window is None:
-            self.window = MainWindow(self, self.service, self.runner)
+            self.window = MainWindow(
+                self,
+                self.service,
+                self.runner,
+                preferences=self.preferences,
+            )
         self.window.unminimize()
         self.window.present()
 

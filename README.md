@@ -13,7 +13,7 @@
     <a href="CHANGELOG.md">Changelog</a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.14-e95420?style=flat-square" alt="PyCUPS version 0.1.14">
+    <img src="https://img.shields.io/badge/version-0.1.23-e95420?style=flat-square" alt="PyCUPS version 0.1.23">
     <img src="https://img.shields.io/badge/platform-Linux-f0c674?style=flat-square&logo=linux&logoColor=111" alt="Linux">
     <img src="https://img.shields.io/badge/desktop-GNOME-4a86cf?style=flat-square&logo=gnome&logoColor=white" alt="GNOME desktop">
     <img src="https://img.shields.io/badge/GTK-4-4a86cf?style=flat-square&logo=gtk&logoColor=white" alt="GTK 4">
@@ -72,7 +72,7 @@ PyCUPS is especially helpful when you need to:
 | Area | What PyCUPS provides |
 | --- | --- |
 | History | Live CUPS job list, search, state filters, and all/one/multiple-printer selection |
-| Preview | PDF pages, common images, and text; zoom, mouse-wheel zoom, 100%, fit-to-window, rotation, scrollbars, and drag-to-pan |
+| Preview | PDF pages, on-demand PostScript conversion, common images, and text; zoom, mouse-wheel zoom, 100%, fit-to-window, rotation, scrollbars, and drag-to-pan |
 | Reprint | Exact CUPS restart or flexible PDF reprint with page ranges, destination, paper, scaling, and copies |
 | Export | Save the original retained document through the authorized CUPS API |
 | Retention | Editable file/history/`MaxJobs` values with explicit PolicyKit authorization |
@@ -154,7 +154,7 @@ it with APT so system dependencies are resolved automatically:
 ```bash
 cd ~/Downloads
 sudo apt update
-sudo apt install ./print-archive_0.1.14_all.deb
+sudo apt install ./print-archive_0.1.23_all.deb
 ```
 
 Open **PyCUPS** from the application grid or run:
@@ -176,15 +176,15 @@ sudo apt update
 sudo apt install \
   python3 python3-gi python3-gi-cairo python3-cups python3-pypdf \
   gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 \
-  gir1.2-soup-3.0 poppler-utils cups-client cups-daemon \
+  gir1.2-soup-3.0 poppler-utils ghostscript cups-client cups-daemon \
   pkexec gettext
 ```
 
 Then extract and run the GitHub source package:
 
 ```bash
-unzip PyCUPS-0.1.14.zip
-cd PyCUPS-0.1.14
+unzip PyCUPS-0.1.23.zip
+cd PyCUPS-0.1.23
 ./run.sh
 ```
 
@@ -207,9 +207,11 @@ navigation**. The user must press **Apply and continue** and authorize the
 change through PolicyKit. **Skip without changes** preserves the existing CUPS
 configuration exactly.
 
-Only an onboarding-completed flag is saved under the user's XDG configuration
-directory, normally `~/.config/pycups/state.json`. It contains no document,
-job metadata, CUPS value, username, or password.
+An onboarding-completed flag is saved under the user's XDG configuration
+directory, normally `~/.config/pycups/state.json`. Local interface preferences,
+currently the automatic PostScript conversion switch, are stored separately in
+`~/.config/pycups/preferences.json`. Neither file contains documents, job
+metadata, CUPS values, usernames, or passwords.
 
 After retention or server settings are saved, the whole application stays
 blocked behind **Restarting CUPS…**. PyCUPS creates fresh IPP connections and
@@ -231,6 +233,15 @@ The main document viewer supports:
 Rotation changes only the on-screen view. It never modifies the retained file
 or the physical orientation of a reprint.
 
+### PostScript preview
+
+PostScript jobs are never converted while PyCUPS merely loads or refreshes the
+history. After you explicitly select a PS job, the preview offers **Convert and
+preview**. Settings › Preview can perform that same conversion automatically
+on selection. Ghostscript runs in noninteractive `SAFER` mode and writes a
+private temporary PDF; **Export original** continues to save the retained PS
+file. The converted PDF is removed when PyCUPS exits.
+
 ## Exact restart versus flexible PDF reprint
 
 - **Exact restart:** CUPS restarts every page, one copy, on the original
@@ -242,8 +253,9 @@ or the physical orientation of a reprint.
   still apply hardware-specific transformations.
 - **Raw and thermal formats:** when retained, they may be restarted exactly but
   are not rendered or split into pages.
-- **Multiple documents:** all-PDF jobs are combined in document order. Mixed
-  formats remain limited to exact restart.
+- **Multiple documents:** PDF-only jobs are combined in document order. Jobs
+  containing only PDF and PostScript can also be combined after PS conversion;
+  other mixed formats remain limited to exact restart.
 
 Example for a ten-page retained PDF:
 
@@ -283,6 +295,7 @@ values appropriate for the machine and monitor the CUPS spool filesystem.
 - Designed for Ubuntu 24.04 or later and comparable Debian-based GNOME systems
   with Python 3.12, GTK 4, Libadwaita 1.5, CUPS, and PolicyKit.
 - PDF preview requires `pdftoppm` from `poppler-utils`.
+- PostScript preview conversion requires `gs` from `ghostscript`.
 - Encrypted, malformed, or unsupported files may not be previewable.
 - Permissions depend on the local CUPS policy and the job owner.
 - PyCUPS manages a bounded set of **global** CUPS values; it intentionally does

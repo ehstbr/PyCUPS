@@ -62,6 +62,15 @@ class RetrievedDocument:
     def is_pdf(self) -> bool:
         return self.mime_type == "application/pdf" or self.path.suffix.lower() == ".pdf"
 
+    @property
+    def is_postscript(self) -> bool:
+        return self.mime_type in {
+            "application/postscript",
+            "application/eps",
+            "application/x-eps",
+            "application/vnd.cups-postscript",
+        } or self.path.suffix.lower() in {".ps", ".eps"}
+
 
 @dataclass(frozen=True, slots=True)
 class PreparedJob:
@@ -74,6 +83,14 @@ class PreparedJob:
     @property
     def supports_page_selection(self) -> bool:
         return self.printable_path is not None and self.preview_kind == "pdf" and bool(self.total_pages)
+
+    @property
+    def export_path(self) -> Path | None:
+        """Keep a single retrieved original exportable after preview conversion."""
+
+        if len(self.documents) == 1:
+            return self.documents[0].path
+        return self.printable_path
 
 
 @dataclass(frozen=True, slots=True)

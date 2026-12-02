@@ -101,10 +101,16 @@ class ReprintDialog(Adw.Dialog):
         self._preview_pages: tuple[int, ...] = ()
         self._preview_position = 0
         self._preview_generation = 0
+        self._preview_cache: dict[int, Path] = {}
+        self._preview_pending: set[int] = set()
+        self._closed = False
+        self.connect("closed", self._preview_closed)
         self._preview_timeout: int | None = None
         self._updating_controls = False
-        self._flexible_supported = bool(
-            prepared.printable_path and prepared.preview_kind not in {"raw", "multiple"}
+        self._converting_postscript = False
+        self._flexible_supported = prepared.preview_kind == "postscript" or bool(
+            prepared.printable_path
+            and prepared.preview_kind not in {"raw", "multiple", "postscript"}
         )
 
         toolbar = Adw.ToolbarView()
@@ -112,7 +118,7 @@ class ReprintDialog(Adw.Dialog):
         toolbar.add_top_bar(header)
         self.print_button = labeled_button(
             _("Print"),
-            "document-print-symbolic",
+            "pycups-document-print-symbolic",
             css_classes=["suggested-action"],
         )
         self.print_button.connect("clicked", self._print)
@@ -134,24 +140,69 @@ class ReprintDialog(Adw.Dialog):
         self._update_mode()
         self._schedule_preview()
 
+    def _custom_mode_description(self) -> str:
+        if self.prepared.preview_kind == "postscript":
+            return _("Converts to PDF to unlock print options.")
+        if any(doc.is_postscript for doc in self.prepared.documents):
+            return _("Reuses the PDF already prepared.")
+        return _("Choose printer, paper, scale, copies or pages.")
+
+    @staticmethod
+    def _add_mode_row(
+        group: Adw.PreferencesGroup, title: str, subtitle: str,
+        origin: str, destination: str,
+    ) -> tuple[Gtk.CheckButton, Adw.ActionRow]:
+        row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
+        choice = Gtk.CheckButton(valign=Gtk.Align.CENTER)
+        choice.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        row.add_prefix(choice)
+        row.set_activatable_widget(choice)
+        formats = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        for index, name in enumerate((origin, destination)):
+            if index:
+                formats.append(Gtk.Label(label="→", css_classes=["dim-label"]))
+            badge = Gtk.Frame()
+            badge.set_child(Gtk.Label(
+                label=name, css_classes=["caption-heading"],
+                margin_start=5, margin_end=5, margin_top=3, margin_bottom=3,
+            ))
+            formats.append(badge)
+        formats.set_tooltip_text(f"{origin} → {destination}")
+        row.add_suffix(formats)
+        group.add(row)
+        return choice, row
+
     def _build_options(self) -> Gtk.Widget:
         page = Adw.PreferencesPage()
 
         mode_group = Adw.PreferencesGroup(
             title=_("Reprint mode"),
-            description=_(
-                "Exact restart asks CUPS to reuse the retained job and its original options. "
-                "Turn it off to choose another printer, paper, scale, copies, or pages."
-            ),
+            description=_("Original format → print format"),
         )
-        self.exact_row = Adw.SwitchRow(
-            title=_("Restart the original job exactly"),
-            subtitle=_("Available only for the original printer, all pages, and one copy."),
-            active=True,
-            sensitive=self._flexible_supported,
+        formats = {
+            "PS" if doc.is_postscript else "PDF" if doc.is_pdf else
+            doc.mime_type.split("/")[-1].upper()
+            for doc in self.prepared.documents
+        }
+        origin = next(iter(formats)) if len(formats) == 1 else _("Mixed") if formats else "?"
+        converts_ps = any(doc.is_postscript for doc in self.prepared.documents)
+        self.exact_row, _row = self._add_mode_row(
+            mode_group, _("Reprint with original settings"),
+            _("Original printer, all pages and one copy."),
+            origin, origin,
         )
-        self.exact_row.connect("notify::active", self._exact_mode_changed)
-        mode_group.add(self.exact_row)
+        self.exact_row.set_active(True)
+        if self._flexible_supported:
+            custom_mode, self._custom_mode_row = self._add_mode_row(
+                mode_group, _("Customize reprint"),
+                self._custom_mode_description(),
+                origin, "PDF" if converts_ps else origin,
+            )
+            custom_mode.set_group(self.exact_row)
+        else:
+            self._custom_mode_row = None
+            self.exact_row.set_sensitive(False)
+        self.exact_row.connect("toggled", self._exact_mode_changed)
         page.add(mode_group)
 
         destination_group = Adw.PreferencesGroup(title=_("Destination"))
@@ -202,7 +253,7 @@ class ReprintDialog(Adw.Dialog):
             if total
             else _("Page selection is available only when the retained document is a readable PDF.")
         )
-        range_row = Adw.ActionRow(title=_("Page range"), subtitle=subtitle)
+        range_row = self.range_row = Adw.ActionRow(title=_("Page range"), subtitle=subtitle)
         self.range_entry = Gtk.Entry(
             placeholder_text=_("Example: 1,4,7-10"),
             width_chars=18,
@@ -223,7 +274,7 @@ class ReprintDialog(Adw.Dialog):
                     "It uses the paper dimensions, printable margins, and scaling advertised by CUPS. "
                     "The printer driver may still apply finishing or hardware-specific adjustments."
                 ),
-                icon_name="dialog-information-symbolic",
+                icon_name="pycups-dialog-information-symbolic",
             )
         )
         page.add(note_group)
@@ -241,8 +292,6 @@ class ReprintDialog(Adw.Dialog):
 
         title = Gtk.Label(label=_("Reprint preview"), xalign=0, css_classes=["title-2"])
         root.append(title)
-        self.preview_description = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
-        root.append(self.preview_description)
 
         self.preview_stack = Gtk.Stack(vexpand=True, hexpand=True)
         self.preview_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -251,7 +300,8 @@ class ReprintDialog(Adw.Dialog):
         spinner = Gtk.Spinner(spinning=True, width_request=32, height_request=32)
         spinner.set_halign(Gtk.Align.CENTER)
         loading.append(spinner)
-        loading.append(Gtk.Label(label=_("Composing target sheet…"), css_classes=["dim-label"]))
+        self.preview_loading_label = Gtk.Label(css_classes=["dim-label"])
+        loading.append(self.preview_loading_label)
         self.preview_stack.add_named(loading, "loading")
 
         self.preview_picture = Gtk.Picture(
@@ -264,22 +314,26 @@ class ReprintDialog(Adw.Dialog):
         self.preview_stack.add_named(picture_scroller, "picture")
 
         self.preview_status = Adw.StatusPage(
-            icon_name="document-print-preview-symbolic",
+            icon_name="pycups-document-print-preview-symbolic",
             title=_("Preview unavailable"),
         )
+        self.convert_button = labeled_button(_("Convert and preview"), "pycups-document-send-symbolic")
+        self.convert_button.set_halign(Gtk.Align.CENTER)
+        self.convert_button.connect("clicked", self._convert_postscript)
+        self.preview_status.set_child(self.convert_button)
         self.preview_stack.add_named(self.preview_status, "status")
         root.append(self.preview_stack)
 
         controls = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
         self.previous_button = Gtk.Button(
-            icon_name="go-previous-symbolic", tooltip_text=_("Previous selected page")
+            icon_name="pycups-go-previous-symbolic", tooltip_text=_("Previous selected page")
         )
         self.previous_button.connect("clicked", lambda _button: self._move_preview(-1))
         controls.append(self.previous_button)
         self.preview_page_label = Gtk.Label(label=_("Page 1"))
         controls.append(self.preview_page_label)
         self.next_button = Gtk.Button(
-            icon_name="go-next-symbolic", tooltip_text=_("Next selected page")
+            icon_name="pycups-go-next-symbolic", tooltip_text=_("Next selected page")
         )
         self.next_button.connect("clicked", lambda _button: self._move_preview(1))
         controls.append(self.next_button)
@@ -367,7 +421,10 @@ class ReprintDialog(Adw.Dialog):
         self._schedule_preview()
 
     def _update_mode(self) -> None:
-        flexible = self._flexible_supported and not self.exact_row.get_active()
+        exact = self.exact_row.get_active()
+        ready = self.prepared.preview_kind != "postscript"
+        flexible = self._flexible_supported and not exact and ready
+        self.print_button.set_sensitive(exact or ready)
         self.printer_dropdown.set_sensitive(flexible)
         self.media_dropdown.set_sensitive(flexible)
         self.scaling_dropdown.set_sensitive(flexible)
@@ -378,24 +435,6 @@ class ReprintDialog(Adw.Dialog):
             and self.prepared.supports_page_selection
             and not self.all_pages_row.get_active()
         )
-        if self.exact_row.get_active():
-            self.preview_description.set_text(
-                _("Original destination and retained CUPS options; the source page is shown unchanged.")
-            )
-        else:
-            media = self._selected_media()
-            media_text = (
-                f"{media.display_name} ({media.dimensions_text})"
-                if media and media.dimensions_text
-                else (media.display_name if media else _("printer default paper"))
-            )
-            self.preview_description.set_text(
-                _("{printer} · {paper} · {scaling}").format(
-                    printer=self._selected_printer() or _("no printer"),
-                    paper=media_text,
-                    scaling=_scaling_label(self._selected_scaling()),
-                )
-            )
 
     def _pages_mode_changed(self, *_args: object) -> None:
         if self._updating_controls:
@@ -427,13 +466,31 @@ class ReprintDialog(Adw.Dialog):
         return parse_page_range(self.range_entry.get_text(), self.prepared.total_pages)
 
     def _schedule_preview(self) -> None:
+        if self._closed:
+            return
         self._preview_generation += 1
+        self._preview_cache.clear()
+        self._preview_pending.clear()
         if self._preview_timeout is not None:
             GLib.source_remove(self._preview_timeout)
         self._preview_timeout = GLib.timeout_add(180, self._start_preview)
 
     def _start_preview(self) -> bool:
         self._preview_timeout = None
+        self.convert_button.set_visible(False)
+        if self.prepared.preview_kind == "postscript":
+            if not self.exact_row.get_active():
+                self._convert_postscript()
+            elif not self._converting_postscript:
+                self.preview_status.set_title(_("PostScript preview"))
+                self.preview_status.set_description(
+                    _("Convert a temporary copy to preview. Exact restart uses the original PS.")
+                )
+                self.convert_button.set_visible(True)
+                self.preview_stack.set_visible_child_name("status")
+            self.previous_button.set_sensitive(False)
+            self.next_button.set_sensitive(False)
+            return GLib.SOURCE_REMOVE
         if not self.prepared.supports_page_selection:
             self.preview_status.set_title(_("Target-sheet preview unavailable"))
             self.preview_status.set_description(
@@ -456,22 +513,74 @@ class ReprintDialog(Adw.Dialog):
         self._preview_position = min(self._preview_position, len(self._preview_pages) - 1)
         page_number = self._preview_pages[self._preview_position]
         self._update_preview_controls(page_number)
+        cached = self._preview_cache.get(page_number)
+        if cached is not None:
+            self._show_preview_page(cached)
+        else:
+            self.preview_loading_label.set_text(_("Composing target sheet…"))
+            self.preview_stack.set_visible_child_name("loading")
+            self._request_preview_page(page_number)
+        return GLib.SOURCE_REMOVE
+
+    def _request_preview_page(self, page_number: int) -> None:
+        if page_number in self._preview_pending:
+            return
+        self._preview_pending.add(page_number)
         exact = self.exact_row.get_active()
         media = None if exact else self._selected_media()
         scaling = "none" if exact else self._selected_scaling()
         generation = self._preview_generation
-        self.preview_stack.set_visible_child_name("loading")
+        prepared = self.prepared
         self.runner.submit(
             lambda: self.service.create_reprint_preview(
-                self.prepared,
+                prepared,
                 page_number=page_number,
                 media=media,
                 scaling=scaling,
             ),
             lambda path: self._preview_ready(path, generation, page_number),
-            lambda error: self._preview_failed(error, generation),
+            lambda error: self._preview_failed(error, generation, page_number),
         )
-        return GLib.SOURCE_REMOVE
+
+    def _preview_closed(self, *_args: object) -> None:
+        self._closed = True
+        self._preview_generation += 1
+        if self._preview_timeout is not None:
+            GLib.source_remove(self._preview_timeout)
+            self._preview_timeout = None
+
+    def _convert_postscript(self, *_args: object) -> None:
+        if self._converting_postscript or self.prepared.preview_kind != "postscript":
+            return
+        self._converting_postscript = True
+        self.preview_loading_label.set_text(_("Converting PostScript to PDF…"))
+        self.preview_stack.set_visible_child_name("loading")
+        prepared = self.prepared
+        self.runner.submit(
+            lambda: self.service.convert_postscript(prepared),
+            self._postscript_ready,
+            self._postscript_failed,
+        )
+
+    def _postscript_ready(self, converted: PreparedJob) -> None:
+        if self._closed:
+            return
+        self._converting_postscript = False
+        self.prepared = converted
+        if self._custom_mode_row is not None:
+            self._custom_mode_row.set_subtitle(self._custom_mode_description())
+        self.range_row.set_subtitle(_("{count} pages").format(count=converted.total_pages))
+        self._update_mode()
+        self._schedule_preview()
+
+    def _postscript_failed(self, error: BaseException) -> None:
+        if self._closed:
+            return
+        self._converting_postscript = False
+        self.preview_status.set_title(_("Could not convert this PostScript job"))
+        self.preview_status.set_description(GLib.markup_escape_text(str(error)))
+        self.convert_button.set_visible(True)
+        self.preview_stack.set_visible_child_name("status")
 
     def _update_preview_controls(self, page_number: int) -> None:
         self.preview_page_label.set_text(
@@ -488,24 +597,41 @@ class ReprintDialog(Adw.Dialog):
         position = self._preview_position + delta
         if 0 <= position < len(self._preview_pages):
             self._preview_position = position
-            self._schedule_preview()
+            if self._preview_timeout is None:
+                self._start_preview()
 
     def _preview_ready(self, path: Path, generation: int, page_number: int) -> None:
         if generation != self._preview_generation:
             return
-        if not self._preview_pages or self._preview_pages[self._preview_position] != page_number:
-            return
+        self._preview_pending.discard(page_number)
+        self._preview_cache[page_number] = path
+        if self._preview_pages[self._preview_position] == page_number:
+            self._show_preview_page(path)
+
+    def _show_preview_page(self, path: Path) -> None:
         self.preview_picture.set_filename(str(path))
         self.preview_stack.set_visible_child_name("picture")
+        next_position = self._preview_position + 1
+        if next_position < len(self._preview_pages):
+            next_page = self._preview_pages[next_position]
+            if next_page not in self._preview_cache:
+                self._request_preview_page(next_page)
 
-    def _preview_failed(self, error: BaseException, generation: int) -> None:
+    def _preview_failed(self, error: BaseException, generation: int, page_number: int) -> None:
         if generation != self._preview_generation:
+            return
+        self._preview_pending.discard(page_number)
+        if self._preview_pages[self._preview_position] != page_number:
             return
         self.preview_status.set_title(_("Could not compose the preview"))
         self.preview_status.set_description(str(error))
         self.preview_stack.set_visible_child_name("status")
 
     def _print(self, _widget: Gtk.Widget) -> None:
+        if not self.print_button.get_sensitive():
+            return
+        prepared = self.prepared
+        copies = int(self.copies_row.get_value())
         printer = self._selected_printer()
         if printer is None:
             show_message(self, _("No printer selected"), _("Choose a printer before continuing."))
@@ -523,13 +649,13 @@ class ReprintDialog(Adw.Dialog):
         set_button_content(
             self.print_button,
             _("Preparing…"),
-            "document-print-symbolic",
+            "pycups-document-print-symbolic",
         )
         self.runner.submit(
             lambda: self.service.reprint(
-                self.prepared,
+                prepared,
                 printer=printer,
-                copies=int(self.copies_row.get_value()),
+                copies=copies,
                 selection=selection,
                 preserve_original=exact,
                 media_keyword=media.keyword if media else None,
@@ -548,6 +674,6 @@ class ReprintDialog(Adw.Dialog):
         set_button_content(
             self.print_button,
             _("Print"),
-            "document-print-symbolic",
+            "pycups-document-print-symbolic",
         )
         show_message(self, _("Could not reprint this job"), str(error))

@@ -103,14 +103,14 @@ class OnboardingWindow(Adw.ApplicationWindow):
         footer.set_margin_end(12)
         self.back_button = labeled_button(
             _("Back"),
-            "go-previous-symbolic",
+            "pycups-go-previous-symbolic",
         )
         self.back_button.connect("clicked", self._go_back)
         footer.append(self.back_button)
         footer.append(Gtk.Box(hexpand=True))
         self.skip_button = labeled_button(
             _("Skip without changes"),
-            "go-next-symbolic",
+            "pycups-go-next-symbolic",
         )
         self.skip_button.connect("clicked", self._skip_retention)
         footer.append(self.skip_button)
@@ -200,7 +200,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
                 subtitle=_(
                     "PyCUPS never uploads retained print files or job metadata to the internet."
                 ),
-                icon_name="security-high-symbolic",
+                icon_name="pycups-security-high-symbolic",
             )
         )
         privacy.add(
@@ -209,16 +209,16 @@ class OnboardingWindow(Adw.ApplicationWindow):
                 subtitle=_(
                     "A small version manifest is read from GitHub. No print content is included."
                 ),
-                icon_name="software-update-available-symbolic",
+                icon_name="pycups-software-update-available-symbolic",
             )
         )
         source = Adw.ActionRow(
             title=_("Open-source software"),
             subtitle=_("Inspect the complete source code and report issues on GitHub."),
-            icon_name="text-x-script-symbolic",
+            icon_name="pycups-text-x-script-symbolic",
             activatable=True,
         )
-        source.add_suffix(Gtk.Image(icon_name="adw-external-link-symbolic"))
+        source.add_suffix(Gtk.Image(icon_name="pycups-adw-external-link-symbolic"))
         source.connect("activated", self._open_source)
         privacy.add(source)
         content.append(privacy)
@@ -230,7 +230,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
                 subtitle=_(
                     "The next step only proposes retention values. Nothing changes without your explicit approval and administrator authorization."
                 ),
-                icon_name="dialog-information-symbolic",
+                icon_name="pycups-dialog-information-symbolic",
             )
         )
         content.append(local)
@@ -251,7 +251,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
                 subtitle=_(
                     "These are editable suggestions, not defaults applied by installation or startup."
                 ),
-                icon_name="emblem-default-symbolic",
+                icon_name="pycups-emblem-default-symbolic",
             )
         )
         content.append(introduction)
@@ -310,7 +310,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
         restore = Adw.ActionRow(
             title=_("Restore the suggested values"),
             subtitle=_("Files: 30 days · History: 90 days · MaxJobs: unlimited"),
-            icon_name="edit-undo-symbolic",
+            icon_name="pycups-edit-undo-symbolic",
             activatable=True,
         )
         restore.connect("activated", lambda _row: self._set_proposed_values())
@@ -318,7 +318,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
         self.reload_row = Adw.ActionRow(
             title=_("Reload current CUPS values"),
             subtitle=_("The proposed fields are not changed."),
-            icon_name="view-refresh-symbolic",
+            icon_name="pycups-view-refresh-symbolic",
             activatable=True,
         )
         self.reload_row.connect("activated", lambda _row: self._load_current_values())
@@ -329,7 +329,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
     def _build_finish_page(self) -> Gtk.Widget:
         content = self._page_box()
         finish_hero, self.finish_description = self._compact_hero(
-            "emblem-ok-symbolic",
+            "pycups-emblem-ok-symbolic",
             _("Setup complete"),
             _(
                 "PyCUPS is ready. No CUPS setting is changed until you explicitly apply it."
@@ -340,7 +340,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
         self.finish_summary = Adw.ActionRow(
             title=_("No retention changes were made"),
             subtitle=_("You can configure them later in Settings › Retention."),
-            icon_name="dialog-information-symbolic",
+            icon_name="pycups-dialog-information-symbolic",
         )
         summary.add(self.finish_summary)
         summary.add(
@@ -349,7 +349,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
                 subtitle=_(
                     "The welcome setup can be opened again at any time from the main menu."
                 ),
-                icon_name="go-next-symbolic",
+                icon_name="pycups-go-next-symbolic",
             )
         )
         content.append(summary)
@@ -365,7 +365,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
             set_button_content(
                 self.next_button,
                 _("Continue"),
-                "go-next-symbolic",
+                "pycups-go-next-symbolic",
             )
             self.next_button.set_sensitive(True)
         elif name == "retention":
@@ -375,7 +375,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
             set_button_content(
                 self.next_button,
                 _("Apply and continue"),
-                "document-save-symbolic",
+                "pycups-document-save-symbolic",
             )
             self.next_button.set_sensitive(self._retention_loaded and not self._applying)
         else:
@@ -385,7 +385,7 @@ class OnboardingWindow(Adw.ApplicationWindow):
             set_button_content(
                 self.next_button,
                 _("Start using {app_name}").format(app_name=APP_NAME),
-                "go-next-symbolic",
+                "pycups-go-next-symbolic",
             )
             self.next_button.set_sensitive(True)
 

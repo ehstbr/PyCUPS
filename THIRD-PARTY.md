@@ -9,6 +9,7 @@ their source code.
 | PyCUPS Python bindings | Python bindings for CUPS | GPL-2.0-or-later |
 | pypdf | PDF inspection, combination, and page extraction | BSD-3-Clause |
 | Poppler utilities | PDF preview rendering through `pdftoppm` | GPL-2.0-or-later |
+| Ghostscript | On-demand PostScript-to-PDF preview conversion | AGPL-3.0-or-later |
 | GTK 4 | Desktop toolkit | LGPL-2.1-or-later |
 | Libadwaita | GNOME interface components | LGPL-2.1-or-later |
 | PyGObject | Python GObject bindings | LGPL-2.1-or-later |

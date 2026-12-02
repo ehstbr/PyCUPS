@@ -1,13 +1,11 @@
 {
   "schema_version": 1,
-  "version": "0.1.14",
+  "version": "0.1.23",
   "mandatory": false,
-  "released_at": "2026-08-20T14:44:00Z",
-  "summary": "Panning a zoomed preview now stays anchored to the fixed viewport and no longer jitters while the mouse is held still.",
+  "released_at": "2026-12-01T13:00:00Z",
+  "summary": "Preview calendar ranges while hovering over a selectable date.",
   "changelog": [
-    "Anchors Gtk.GestureDrag to the stationary preview viewport instead of the document widget that moves during panning.",
-    "Eliminates the coordinate feedback loop that could make a magnified preview shake continuously, even with a stationary pointer.",
-    "Cancels any queued zoom or rotation recentering before a manual drag begins so automatic positioning cannot compete with the user.",
-    "Keeps zoom, rotation, compact controls, Cairo integration, literal CUPS text, and the realistic reprint preview unchanged."
+    "Add a calendar filter for one day or an inclusive date range.",
+    "Adapt quick filters to the available history."
   ]
 }
