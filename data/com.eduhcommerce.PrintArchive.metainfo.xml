@@ -13,12 +13,15 @@
     <p>
       PyCUPS is a GNOME desktop application for viewing the local CUPS
       job history, previewing retained documents, exporting originals, and
-      reprinting complete jobs or selected PDF pages.
+      reprinting complete jobs or selected PDF pages. Retained PostScript jobs
+      can be converted safely to temporary PDFs only after selection.
     </p>
     <p xml:lang="pt-BR">
       PyCUPS é um aplicativo GNOME para visualizar o histórico local do
       CUPS, pré-visualizar documentos retidos, exportar originais e reimprimir
-      trabalhos completos ou páginas selecionadas de um PDF.
+      trabalhos completos ou páginas selecionadas de um PDF. Jobs PostScript
+      retidos podem ser convertidos com segurança em PDFs temporários somente
+      após a seleção.
     </p>
     <p>
       Flexible PDF reprints include a destination-paper preview based on IPP
@@ -72,6 +75,25 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.1.23" date="2026-12-01">
+      <description><p>Preview calendar ranges while hovering over a selectable date.</p></description>
+    </release>
+    <release version="0.1.20" date="2026-12-01">
+      <description><p>Use bundled icons and keep reprint format badges fully visible.</p></description>
+    </release>
+    <release version="0.1.17" date="2026-12-01">
+      <description><p>Recover temporary files after interrupted sessions and avoid redundant history work.</p></description>
+    </release>
+    <release version="0.1.16" date="2026-12-01">
+      <description>
+        <p>Recycle history rows, bundle fallback icons, and support flexible PostScript reprinting.</p>
+      </description>
+    </release>
+    <release version="0.1.15" date="2026-12-01">
+      <description>
+        <p>Add safe on-demand PostScript-to-PDF preview conversion, an optional automatic mode, and lighter unchanged-history refreshes.</p>
+      </description>
+    </release>
     <release version="0.1.14" date="2026-08-20">
       <description>
         <p>Keep zoomed-document panning stable by anchoring drag coordinates to the fixed preview viewport and canceling queued recentering when a drag begins.</p>

@@ -4,7 +4,7 @@ set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${1:-$project_root/dist}"
 package_name="print-archive"
-source_date_epoch="${SOURCE_DATE_EPOCH:-1787230410}"
+source_date_epoch="${SOURCE_DATE_EPOCH:-1796097600}"
 
 for command_name in dpkg-deb install find sort xargs md5sum gzip sed grep du awk mktemp rm touch chmod msgfmt; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
@@ -63,6 +63,8 @@ install -m 0644 "$project_root/data/com.eduhcommerce.PrintArchive.metainfo.xml" 
 install -m 0644 "$project_root/data/icons/com.eduhcommerce.PrintArchive.svg" "$package_root/usr/share/icons/hicolor/scalable/apps/"
 install -m 0644 "$project_root/data/icons/com.eduhcommerce.PrintArchive-symbolic.svg" "$package_root/usr/share/icons/hicolor/symbolic/apps/"
 install -m 0644 "$project_root/data/com.eduhcommerce.PrintArchive.policy" "$package_root/usr/share/polkit-1/actions/"
+install -d "$package_root/usr/share/print-archive/fallback-icons"
+install -m 0644 "$project_root"/data/fallback-icons/* "$package_root/usr/share/print-archive/fallback-icons/"
 install -D -m 0644 \
     "$project_root/locale/pt_BR/LC_MESSAGES/print-archive.mo" \
     "$package_root/usr/share/locale/pt_BR/LC_MESSAGES/print-archive.mo"

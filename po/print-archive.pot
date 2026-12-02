@@ -6,9 +6,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: PyCUPS 0.1.14\n"
+"Project-Id-Version: PyCUPS 0.1.16\n"
 "Report-Msgid-Bugs-To: eduhcommerce@users.noreply.github.com\n"
-"POT-Creation-Date: 2026-08-20 11:45-0300\n"
+"POT-Creation-Date: 2026-12-01 01:00-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1849,4 +1849,170 @@ msgstr ""
 #: src/print_archive/ui/update_window.py:144
 #, python-brace-format
 msgid "{count} changes in this release"
+msgstr ""
+
+#: src/print_archive/core/postscript.py
+msgid "Install Ghostscript to convert and preview PostScript files."
+msgstr ""
+
+#: src/print_archive/core/postscript.py
+msgid "PostScript conversion took too long and was stopped."
+msgstr ""
+
+#: src/print_archive/core/postscript.py
+msgid "Ghostscript could not convert this PostScript document."
+msgstr ""
+
+#: src/print_archive/core/postscript.py
+msgid "Ghostscript did not create a readable PDF file."
+msgstr ""
+
+#: src/print_archive/core/postscript.py
+msgid "This job does not contain a convertible PostScript document."
+msgstr ""
+
+#: src/print_archive/core/postscript.py
+msgid "This job mixes PostScript with a format that cannot be combined for preview."
+msgstr ""
+
+#: src/print_archive/core/postscript.py
+msgid "The converted PDF does not contain any readable pages."
+msgstr ""
+
+#: src/print_archive/ui/main_window.py
+msgid "PostScript preview"
+msgstr ""
+
+#: src/print_archive/ui/main_window.py
+msgid "Convert this retained PostScript job to a temporary PDF to preview it. The original spool file is not changed."
+msgstr ""
+
+#: src/print_archive/ui/main_window.py
+msgid "Convert and preview"
+msgstr ""
+
+#: src/print_archive/ui/main_window.py
+msgid "Could not convert this PostScript job"
+msgstr ""
+
+#: src/print_archive/ui/main_window.py
+msgid "Converting PostScript to PDF…"
+msgstr ""
+
+#: src/print_archive/ui/main_window.py
+msgid "Rendering PDF preview…"
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "Preview"
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "PostScript"
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "PostScript jobs are converted only after you select them. Converted PDFs are temporary and are removed when the app closes."
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "Convert PostScript automatically"
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "When a PS job is selected, convert it and show the preview without asking."
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "Converter"
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "Ghostscript is required"
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "The Debian package installs it automatically. Conversion runs in safe mode."
+msgstr ""
+
+#: src/print_archive/ui/settings.py
+msgid "Could not save preview preferences"
+msgstr ""
+
+msgid "PostScript: exact restart uses the original. Turn it off to convert to PDF."
+msgstr ""
+
+msgid "Convert a temporary copy to preview. Exact restart uses the original PS."
+msgstr ""
+
+msgid "Convert the PostScript job to PDF before changing print options."
+msgstr ""
+
+msgid "Original format → print format"
+msgstr ""
+
+msgid "Mixed"
+msgstr ""
+
+msgid "Reprint with original settings"
+msgstr ""
+
+msgid "Original printer, all pages and one copy."
+msgstr ""
+
+msgid "Customize reprint"
+msgstr ""
+
+msgid "Choose printer, paper, scale, copies or pages."
+msgstr ""
+
+msgid "Converts to PDF to unlock print options."
+msgstr ""
+
+msgid "Reuses the PDF already prepared."
+msgstr ""
+
+msgid "All dates"
+msgstr ""
+
+msgid "Filter by job date"
+msgstr ""
+
+msgid "Last 7 days"
+msgstr ""
+
+msgid "Last 14 days"
+msgstr ""
+
+msgid "Start date"
+msgstr ""
+
+msgid "End date"
+msgstr ""
+
+msgid "Use start date only"
+msgstr ""
+
+msgid "Apply date range"
+msgstr ""
+
+msgid "No jobs with dates"
+msgstr ""
+
+msgid "Last {days} days"
+msgstr ""
+
+msgid "Last day"
+msgstr ""
+
+msgid "Previous month"
+msgstr ""
+
+msgid "Next month"
+msgstr ""
+
+msgid "Choose the first day"
+msgstr ""
+
+msgid "Choose the last day, or click the same day again"
 msgstr ""

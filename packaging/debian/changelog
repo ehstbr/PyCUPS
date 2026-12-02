@@ -1,3 +1,13 @@
+print-archive (0.1.15) stable; urgency=medium
+
+  * Add on-demand PostScript-to-PDF preview conversion with Ghostscript.
+  * Add manual and persistent automatic conversion modes.
+  * Preserve the original PS file for export and use private temporary PDFs.
+  * Avoid retrieving the first job automatically at startup.
+  * Skip unchanged periodic history-row rebuilds.
+
+ -- EduhCommerce <eduhcommerce@users.noreply.github.com>  Tue, 01 Dec 2026 01:00:00 -0300
+
 print-archive (0.1.14) stable; urgency=medium
 
   * Anchor preview panning to the fixed scrolled viewport.

@@ -1,9 +1,9 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: PyCUPS 0.1.14\n"
+"Project-Id-Version: PyCUPS 0.1.16\n"
 "Report-Msgid-Bugs-To: eduhcommerce@users.noreply.github.com\n"
-"POT-Creation-Date: 2026-08-20 11:45-0300\n"
-"PO-Revision-Date: 2026-08-20 11:46-0300\n"
+"POT-Creation-Date: 2026-12-01 01:00-0300\n"
+"PO-Revision-Date: 2026-12-01 01:00-0300\n"
 "Last-Translator: EduhCommerce <eduhcommerce@users.noreply.github.com>\n"
 "Language-Team: Português do Brasil\n"
 "Language: pt_BR\n"
@@ -2031,3 +2031,169 @@ msgstr "Changelog completo"
 #, python-brace-format
 msgid "{count} changes in this release"
 msgstr "{count} alterações nesta versão"
+
+#: src/print_archive/core/postscript.py
+msgid "Install Ghostscript to convert and preview PostScript files."
+msgstr "Instale o Ghostscript para converter e visualizar arquivos PostScript."
+
+#: src/print_archive/core/postscript.py
+msgid "PostScript conversion took too long and was stopped."
+msgstr "A conversão do PostScript demorou demais e foi interrompida."
+
+#: src/print_archive/core/postscript.py
+msgid "Ghostscript could not convert this PostScript document."
+msgstr "O Ghostscript não conseguiu converter este documento PostScript."
+
+#: src/print_archive/core/postscript.py
+msgid "Ghostscript did not create a readable PDF file."
+msgstr "O Ghostscript não criou um arquivo PDF legível."
+
+#: src/print_archive/core/postscript.py
+msgid "This job does not contain a convertible PostScript document."
+msgstr "Este job não contém um documento PostScript que possa ser convertido."
+
+#: src/print_archive/core/postscript.py
+msgid "This job mixes PostScript with a format that cannot be combined for preview."
+msgstr "Este job mistura PostScript com um formato que não pode ser combinado para visualização."
+
+#: src/print_archive/core/postscript.py
+msgid "The converted PDF does not contain any readable pages."
+msgstr "O PDF convertido não contém páginas legíveis."
+
+#: src/print_archive/ui/main_window.py
+msgid "PostScript preview"
+msgstr "Preview de PostScript"
+
+#: src/print_archive/ui/main_window.py
+msgid "Convert this retained PostScript job to a temporary PDF to preview it. The original spool file is not changed."
+msgstr "Converta este job PostScript retido em um PDF temporário para visualizá-lo. O arquivo de spool original não é alterado."
+
+#: src/print_archive/ui/main_window.py
+msgid "Convert and preview"
+msgstr "Converter e visualizar"
+
+#: src/print_archive/ui/main_window.py
+msgid "Could not convert this PostScript job"
+msgstr "Não foi possível converter este job PostScript"
+
+#: src/print_archive/ui/main_window.py
+msgid "Converting PostScript to PDF…"
+msgstr "Convertendo PostScript em PDF…"
+
+#: src/print_archive/ui/main_window.py
+msgid "Rendering PDF preview…"
+msgstr "Renderizando o preview do PDF…"
+
+#: src/print_archive/ui/settings.py
+msgid "Preview"
+msgstr "Preview"
+
+#: src/print_archive/ui/settings.py
+msgid "PostScript"
+msgstr "PostScript"
+
+#: src/print_archive/ui/settings.py
+msgid "PostScript jobs are converted only after you select them. Converted PDFs are temporary and are removed when the app closes."
+msgstr "Os jobs PostScript são convertidos somente depois que você os seleciona. Os PDFs convertidos são temporários e removidos quando o aplicativo é fechado."
+
+#: src/print_archive/ui/settings.py
+msgid "Convert PostScript automatically"
+msgstr "Converter PostScript automaticamente"
+
+#: src/print_archive/ui/settings.py
+msgid "When a PS job is selected, convert it and show the preview without asking."
+msgstr "Quando um job PS for selecionado, converta e exiba o preview sem perguntar."
+
+#: src/print_archive/ui/settings.py
+msgid "Converter"
+msgstr "Conversor"
+
+#: src/print_archive/ui/settings.py
+msgid "Ghostscript is required"
+msgstr "O Ghostscript é necessário"
+
+#: src/print_archive/ui/settings.py
+msgid "The Debian package installs it automatically. Conversion runs in safe mode."
+msgstr "O pacote Debian o instala automaticamente. A conversão é executada em modo seguro."
+
+#: src/print_archive/ui/settings.py
+msgid "Could not save preview preferences"
+msgstr "Não foi possível salvar as preferências de preview"
+
+msgid "PostScript: exact restart uses the original. Turn it off to convert to PDF."
+msgstr "PostScript: o reinício exato usa o original. Desative para converter em PDF."
+
+msgid "Convert a temporary copy to preview. Exact restart uses the original PS."
+msgstr "Converta uma cópia temporária para visualizar. O reinício exato usa o PS original."
+
+msgid "Convert the PostScript job to PDF before changing print options."
+msgstr "Converta o job PostScript em PDF antes de alterar as opções de impressão."
+
+msgid "Original format → print format"
+msgstr "Formato original → formato de impressão"
+
+msgid "Mixed"
+msgstr "Misto"
+
+msgid "Reprint with original settings"
+msgstr "Reimprimir com as opções originais"
+
+msgid "Original printer, all pages and one copy."
+msgstr "Impressora original, todas as páginas e uma cópia."
+
+msgid "Customize reprint"
+msgstr "Personalizar reimpressão"
+
+msgid "Choose printer, paper, scale, copies or pages."
+msgstr "Escolha impressora, papel, escala, cópias ou páginas."
+
+msgid "Converts to PDF to unlock print options."
+msgstr "Converte para PDF para liberar as opções de impressão."
+
+msgid "Reuses the PDF already prepared."
+msgstr "Reutiliza o PDF já preparado."
+
+msgid "All dates"
+msgstr "Todas as datas"
+
+msgid "Filter by job date"
+msgstr "Filtrar pela data do trabalho"
+
+msgid "Last 7 days"
+msgstr "Últimos 7 dias"
+
+msgid "Last 14 days"
+msgstr "Últimos 14 dias"
+
+msgid "Start date"
+msgstr "Data inicial"
+
+msgid "End date"
+msgstr "Data final"
+
+msgid "Use start date only"
+msgstr "Usar só a data inicial"
+
+msgid "Apply date range"
+msgstr "Aplicar intervalo"
+
+msgid "No jobs with dates"
+msgstr "Nenhum trabalho com data"
+
+msgid "Last {days} days"
+msgstr "Últimos {days} dias"
+
+msgid "Last day"
+msgstr "Último dia"
+
+msgid "Previous month"
+msgstr "Mês anterior"
+
+msgid "Next month"
+msgstr "Próximo mês"
+
+msgid "Choose the first day"
+msgstr "Escolha o primeiro dia"
+
+msgid "Choose the last day, or click the same day again"
+msgstr "Escolha o último dia ou clique de novo no mesmo dia"

@@ -4,6 +4,7 @@ src/print_archive/core/documents.py
 src/print_archive/core/http.py
 src/print_archive/core/onboarding.py
 src/print_archive/core/page_ranges.py
+src/print_archive/core/postscript.py
 src/print_archive/core/preview.py
 src/print_archive/core/print_preview.py
 src/print_archive/core/printer_capabilities.py

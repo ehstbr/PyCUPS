@@ -3,7 +3,7 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${1:-$project_root/dist}"
-source_date_epoch="${SOURCE_DATE_EPOCH:-1787230410}"
+source_date_epoch="${SOURCE_DATE_EPOCH:-1796097600}"
 
 for command_name in find grep mkdir mktemp rm sed sort tar touch zip msgfmt; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
@@ -59,6 +59,7 @@ tar \
 find "$staging_dir" -exec touch -h -d "@$source_date_epoch" {} +
 
 output_file="$output_dir/$archive_root.zip"
+rm -f -- "$output_file"
 (
     cd "$work_dir"
     find "$archive_root" -print | LC_ALL=C sort | zip -X -9 -q "$output_file" -@
